@@ -137,6 +137,7 @@ cleanup_callback :: proc "c" () {
 	sg.shutdown()
 	filesystem.unload_assets()
 	filesystem.unload_file_cache()
+	filesystem.unload_watched()
 
 	if LUA_GLOBAL_STATE != nil {
 		lua.close(LUA_GLOBAL_STATE)
@@ -176,11 +177,14 @@ frame_callback :: proc "c" () {
 	calc_time()
 	sync_ffi_frame()
 	audio.update()
+	poll_hot_reload()
 
 	poll_gamepad_events()
 	sync_ffi_input()
 
+	tick_start := st.now()
 	run_phase(.Tick)
+	ffi_stats.tick_ms = st.ms(st.since(tick_start))
 	process_hoverables()
 
 	elapsed_time += delta_time
@@ -201,9 +205,11 @@ frame_callback :: proc "c" () {
 	)
 
 	is_draw_step = true
+	draw_start := st.now()
 	microui_begin_frame()
 	run_draw()
 	microui_end_frame()
+	ffi_stats.draw_ms = st.ms(st.since(draw_start))
 	is_draw_step = false
 	sg.end_pass()
 
@@ -241,6 +247,7 @@ frame_callback :: proc "c" () {
 	clear_gamepad_states()
 	run_phase(.Late)
 
+	update_ffi_stats(frame_start_time)
 
 	target_fps := get_target_fps()
 	if target_fps > 0 {

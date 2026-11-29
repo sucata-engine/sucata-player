@@ -44,6 +44,7 @@ RUNTIME_MODULES := [?]Runtime_Module {
 	{"sucata.math", "=sucata/math", #load("runtime/math.lua", string)},
 	{"sucata.input", "=sucata/input", #load("runtime/input.lua", string)},
 	{"sucata.gamepad", "=sucata/gamepad", #load("runtime/gamepad.lua", string)},
+	{"sucata.devtools", "=sucata/devtools", #load("runtime/devtools.lua", string)},
 }
 
 lua_namespaces :: []lua_common.LuaNamespace {
@@ -359,7 +360,7 @@ create_runtime_data :: proc(L: ^lua.State) {
 	lua.pushboolean(L, b32(!core.is_build_mode))
 	lua.setfield(L, -2, "debug")
 
-	lua.createtable(L, 0, 9)
+	lua.createtable(L, 0, 10)
 	lua.pushinteger(L, lua.Integer(size_of(core.Ffi_Time)))
 	lua.setfield(L, -2, "time")
 	lua.pushinteger(L, lua.Integer(size_of(core.Ffi_Screen)))
@@ -378,6 +379,8 @@ create_runtime_data :: proc(L: ^lua.State) {
 	lua.setfield(L, -2, "mouse")
 	lua.pushinteger(L, lua.Integer(size_of(graphics.Camera)))
 	lua.setfield(L, -2, "camera")
+	lua.pushinteger(L, lua.Integer(size_of(core.Ffi_Stats)))
+	lua.setfield(L, -2, "stats")
 	lua.setfield(L, -2, "_sizes")
 
 	lua.pushcfunction(L, runtime_error)

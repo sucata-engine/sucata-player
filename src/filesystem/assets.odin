@@ -233,6 +233,7 @@ get_asset :: proc(file_path: string, from_system: bool = false) -> (data: []byte
 		}
 
 		file_cache[strings.clone(file_path)] = file_data
+		watch_file(file_path)
 		return file_data, true
 	}
 

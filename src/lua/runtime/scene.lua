@@ -390,6 +390,23 @@ function scene.unload_global(key)
   end
 end
 
+function scene._refresh()
+  kinds = setmetatable({}, { __mode = "k" })
+  local function refresh(arr)
+    for i = 1, #arr do
+      local rec = arr[i]
+      if rec then
+        local kind = kind_of(rec.kind.behaviours)
+        rec.kind = kind
+        rec.ticks = kind.ticks
+        rec.draws = kind.draws
+      end
+    end
+  end
+  refresh(list)
+  refresh(globals)
+end
+
 local stage, pos, current = 1, 0, nil
 
 local function tick_range(arr, from, dt)

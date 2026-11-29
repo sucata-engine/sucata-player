@@ -36,6 +36,15 @@ typedef struct {
 } sucata_screen;
 
 typedef struct {
+  double tick_ms;
+  double draw_ms;
+  double frame_ms;
+  double texture_bytes;
+  int32_t draw_calls;
+  int32_t textures;
+} sucata_stats;
+
+typedef struct {
   bool keys_down[512];
   bool keys_pressed[512];
   bool keys_released[512];
@@ -108,6 +117,7 @@ typedef struct {
   sucata_camera *camera;
   sucata_gamepad *gamepads;
   int32_t (*is_hover)(const char *, size_t, float, float, float, float, int32_t, int32_t);
+  sucata_stats *stats;
 } sucata_api;
 ]]
 
@@ -121,6 +131,7 @@ assert(ffi.sizeof("sucata_text") == sizes.text, "sucata: sucata_text layout mism
 assert(ffi.sizeof("sucata_gamepad") == sizes.gamepad, "sucata: sucata_gamepad layout mismatch")
 assert(ffi.sizeof("sucata_mouse") == sizes.mouse, "sucata: sucata_mouse layout mismatch")
 assert(ffi.sizeof("sucata_camera") == sizes.camera, "sucata: sucata_camera layout mismatch")
+assert(ffi.sizeof("sucata_stats") == sizes.stats, "sucata: sucata_stats layout mismatch")
 
 local resolve_path = sucata._resolve_path
 local raw_load = ffi.load
@@ -157,11 +168,25 @@ local c_text_ex = api.text_ex
 local traceback = debug.traceback
 local report_error = sucata._error
 
+local MAX_ERRORS = 20
+local errors = {}
+
+local function push_error(msg)
+  errors[#errors + 1] = msg
+  if #errors > MAX_ERRORS then
+    table.remove(errors, 1)
+  end
+end
+
 local runtime = {
   api = api,
   traceback = traceback,
+  errors = errors,
+  push_error = push_error,
   report = function(where, err)
-    report_error(where .. " " .. tostring(err))
+    local msg = where .. " " .. tostring(err)
+    push_error(msg)
+    report_error(msg)
   end,
 }
 sucata._runtime = runtime
@@ -334,7 +359,7 @@ end
 
 local PHASES = { "init", "tick", "draw", "late", "free" }
 local LAZY = { scene = "sucata.scene", events = "sucata.events", time = "sucata.time", math = "sucata.math",
-  input = "sucata.input", gamepad = "sucata.gamepad" }
+  input = "sucata.input", gamepad = "sucata.gamepad", devtools = "sucata.devtools" }
 local SHORT = {}
 for short, module in pairs(LAZY) do
   SHORT[module] = short
@@ -461,9 +486,122 @@ local function runner(phase)
   end
 end
 
+local MAX_RELOADS = 10
+local reloads = {}
+local reload_callbacks = {}
+runtime.reloads = reloads
+runtime.rebuild = rebuild
+
+function sucata.on_reload(callback)
+  if type(callback) ~= "function" then
+    error("on_reload: callback must be a function", 2)
+  end
+  reload_callbacks[#reload_callbacks + 1] = callback
+  return callback
+end
+
+function sucata.off_reload(callback)
+  for i = #reload_callbacks, 1, -1 do
+    if reload_callbacks[i] == callback then
+      table.remove(reload_callbacks, i)
+    end
+  end
+end
+
+local function module_name_of(path)
+  local relative = path:match("^src://(.+)%.lua$")
+  if not relative then
+    return nil
+  end
+  relative = relative:gsub("/init$", "")
+  return (relative:gsub("/", "."))
+end
+
+local function patch_table(old, new, seen)
+  if seen[old] then
+    return
+  end
+  seen[old] = true
+  for key, value in pairs(new) do
+    local current = rawget(old, key)
+    if type(current) == "table" and type(value) == "table" and current ~= value then
+      patch_table(current, value, seen)
+    else
+      rawset(old, key, value)
+    end
+  end
+  for key, current in pairs(old) do
+    if rawget(new, key) == nil and type(current) == "function" then
+      rawset(old, key, nil)
+    end
+  end
+end
+
+local function reload_module(name)
+  local old = package.loaded[name]
+  package.loaded[name] = nil
+  local ok, result = xpcall(require, traceback, name)
+  if not ok then
+    package.loaded[name] = old
+    return false, result
+  end
+  if type(old) == "table" and type(result) == "table" and old ~= result then
+    patch_table(old, result, {})
+    package.loaded[name] = old
+  end
+  return true
+end
+
+local function record_reload(path, status)
+  reloads[#reloads + 1] = { path = path, status = status }
+  if #reloads > MAX_RELOADS then
+    table.remove(reloads, 1)
+  end
+end
+
+sucata._reload = function(path)
+  local name = module_name_of(path)
+  local status = "asset"
+
+  if name == "manifest" or (name == nil and path:sub(-4) == ".lua") then
+    status = "restart"
+    report_error("[reload] " .. path .. " changed, restart the game to apply it")
+  elseif name and package.loaded[name] ~= nil then
+    local ok, err = reload_module(name)
+    if ok then
+      status = "ok"
+      rebuild()
+      local scene = package.loaded["sucata.scene"]
+      if type(scene) == "table" and type(scene._refresh) == "function" then
+        scene._refresh()
+      end
+    else
+      status = "error"
+      runtime.report("[reload][" .. path .. "]", err)
+    end
+  end
+
+  record_reload(path, status)
+
+  for i = 1, #reload_callbacks do
+    local ok, err = xpcall(reload_callbacks[i], traceback, path)
+    if not ok then
+      runtime.report("[on_reload]", err)
+    end
+  end
+end
+
 sucata._boot = function(root)
   if type(root) == "table" then
     use(root, "root")
+  end
+  if sucata.debug then
+    local ok, err = pcall(function()
+      use(load_module("sucata.devtools"), "sucata.devtools")
+    end)
+    if not ok then
+      runtime.report("[sucata.devtools]", err)
+    end
   end
   booted = true
   rebuild()

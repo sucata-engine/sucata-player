@@ -16,6 +16,7 @@ Image :: struct {
 	view:      sg.View,
 	use_count: int,
 	hot:       bool,
+	gpu_bytes: int,
 }
 
 images_loaded: map[string]Image = map[string]Image{}
@@ -86,9 +87,10 @@ load_image :: proc(_path: string) -> Image {
 		logical_w, logical_h = w, h
 	}
 	images_loaded[file_path] = Image {
-		width  = logical_w,
-		height = logical_h,
-		view   = view,
+		width     = logical_w,
+		height    = logical_h,
+		view      = view,
+		gpu_bytes = int(w) * int(h) * 4,
 	}
 	images_used[file_path] = true
 	return images_loaded[file_path]
@@ -151,4 +153,21 @@ destroy_unused_images :: proc() {
 	for file_path in unused {
 		destroy_image(file_path)
 	}
+}
+
+reload_image :: proc(file_path: string) {
+	image, loaded := images_loaded[file_path]
+	destroy_image(file_path)
+	filesystem.release_asset(file_path)
+	if loaded && image.hot {
+		preload_image(file_path)
+	}
+}
+
+texture_stats :: proc() -> (count: int, bytes: int) {
+	for _, image in images_loaded {
+		count += 1
+		bytes += image.gpu_bytes
+	}
+	return
 }

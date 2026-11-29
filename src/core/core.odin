@@ -88,7 +88,7 @@ delete_shader_args :: proc(args: common.ShaderArgs) {
 	delete(args)
 }
 
-VERSION :: "2.0.0"
+VERSION :: "2.1.0"
 
 init_callback_ref: i32 = 0
 

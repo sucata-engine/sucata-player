@@ -162,22 +162,53 @@ init_shader :: proc(shader_path: string) -> (u32, bool) {
 }
 
 destroy_shaders :: proc() {
-	for key, shader in custom_shaders {
-		for attr in shader.attributes {
-			if len(attr.name) > 0 {
-				delete(attr.name)
-			}
-		}
-		for view in shader.views {
-			delete(view.name)
-		}
-		for sampler in shader.samplers {
-			delete(sampler.name)
-		}
-		sg.destroy_pipeline(shader.pipeline)
-		sg.destroy_shader(shader.shader)
-		sg.destroy_buffer(shader.ib)
+	for _, shader in custom_shaders {
+		destroy_custom_shader(shader)
 	}
 	clear(&custom_shaders)
 	delete(custom_shaders)
+}
+
+shader_path_from_build :: proc(schd_path: string) -> (string, bool) {
+	prefix := "src://" + SHADER_BUILD_DIR
+	if !strings.has_prefix(schd_path, prefix) || !strings.has_suffix(schd_path, ".schd") {
+		return "", false
+	}
+	relative := strings.trim_suffix(strings.trim_prefix(schd_path, prefix), ".schd")
+	return fmt.tprintf("src://%s.glsl", relative), true
+}
+
+@(private = "file")
+destroy_custom_shader :: proc(shader: CustomShader) {
+	for attr in shader.attributes {
+		if len(attr.name) > 0 {
+			delete(attr.name)
+		}
+	}
+	for view in shader.views {
+		delete(view.name)
+	}
+	for sampler in shader.samplers {
+		delete(sampler.name)
+	}
+	sg.destroy_pipeline(shader.pipeline)
+	sg.destroy_shader(shader.shader)
+	sg.destroy_buffer(shader.ib)
+}
+
+reload_shader :: proc(shader_path: string) -> bool {
+	shader_id := shader_name_to_32(shader_path)
+	old, existed := custom_shaders[shader_id]
+	if !existed {
+		return false
+	}
+	delete_key(&custom_shaders, shader_id)
+
+	if _, ok := init_shader(shader_path); !ok {
+		custom_shaders[shader_id] = old
+		return false
+	}
+
+	destroy_custom_shader(old)
+	return true
 }

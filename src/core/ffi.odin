@@ -4,12 +4,23 @@ import "../common"
 import "../graphics"
 import "core:strings"
 import "vendor:sdl3"
+import sg "shared:sokol/gfx"
+import st "shared:sokol/time"
 
 Ffi_Time :: struct {
 	delta:      f64,
 	raw_delta:  f64,
 	time_scale: f64,
 	fps:        f64,
+}
+
+Ffi_Stats :: struct {
+	tick_ms:       f64,
+	draw_ms:       f64,
+	frame_ms:      f64,
+	texture_bytes: f64,
+	draw_calls:    i32,
+	textures:      i32,
 }
 
 Ffi_Screen :: struct {
@@ -91,6 +102,7 @@ Ffi_Api :: struct {
 	camera:   ^graphics.Camera,
 	gamepads: ^[MAX_GAMEPADS]Ffi_Gamepad,
 	is_hover: Ffi_Is_Hover,
+	stats:    ^Ffi_Stats,
 }
 
 FFI_INPUT_KEYS :: len(InputState{}.keys_down)
@@ -101,6 +113,7 @@ ffi_time := Ffi_Time {
 	time_scale = 1.0,
 }
 ffi_screen := Ffi_Screen{}
+ffi_stats := Ffi_Stats{}
 ffi_api := Ffi_Api{}
 ffi_mouse := Ffi_Mouse{}
 ffi_gamepads: [MAX_GAMEPADS]Ffi_Gamepad
@@ -127,6 +140,7 @@ get_ffi_api :: proc() -> ^Ffi_Api {
 		camera    = &graphics.camera,
 		gamepads  = &ffi_gamepads,
 		is_hover  = ffi_is_hover,
+		stats     = &ffi_stats,
 	}
 	return &ffi_api
 }
@@ -307,4 +321,12 @@ ffi_text_ex :: proc "c" (str: [^]u8, len: uint, t: ^Ffi_Text) {
 			max_width = t.max_width,
 		},
 	)
+}
+
+update_ffi_stats :: proc(frame_start: u64) {
+	ffi_stats.frame_ms = st.ms(st.since(frame_start))
+	ffi_stats.draw_calls = i32(sg.query_stats().prev_frame.num_draw)
+	count, bytes := graphics.texture_stats()
+	ffi_stats.textures = i32(count)
+	ffi_stats.texture_bytes = f64(bytes)
 }

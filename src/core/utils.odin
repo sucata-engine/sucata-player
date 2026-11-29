@@ -4,7 +4,7 @@ import "../common"
 import "core:c"
 import lua "../luajit"
 
-@(private = "file")
+@(private = "package")
 push_error_handler :: proc(L: ^lua.State) -> c.int {
 	if LUA_TRACEBACK_REF <= 0 {
 		return 0
