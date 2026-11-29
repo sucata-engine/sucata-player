@@ -9,7 +9,6 @@ WindowConfig :: struct {
 	fullscreen:      bool,
 	lock_mouse:      bool,
 	visible_mouse:   bool,
-	draw_debug_info: bool,
 	keep_aspect:     i32,
 	icon:            string,
 	high_dpi:        bool,

@@ -95,8 +95,8 @@ apply_manifest :: proc(L: ^lua.State) {
 	if mouse_lock, ok := manifest_flag(L, window, "mouse_lock"); ok {
 		core.windowConfig.lock_mouse = mouse_lock != 0
 	}
-	if debug_info, ok := manifest_flag(L, window, "show_debug_info"); ok {
-		core.windowConfig.draw_debug_info = debug_info != 0
+	if _, ok := manifest_flag(L, window, "show_debug_info"); ok {
+		common.print_warning("manifest.lua: window.show_debug_info was removed, press F1 in sucata run to open the DevTools")
 	}
 }
 

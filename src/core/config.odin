@@ -14,7 +14,6 @@ windowConfig := common.WindowConfig {
 	title           = "Sucata",
 	lock_mouse      = false,
 	visible_mouse   = true,
-	draw_debug_info = false,
 	keep_aspect     = 0,
 	icon            = "",
 	high_dpi        = true,

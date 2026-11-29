@@ -105,7 +105,6 @@ main :: proc() {
 
 run_draw :: proc() {
 	graphics.invalidate_mvp_cache()
-	draw_debug_info()
 	run_phase(.Draw)
 	order_render_queue()
 	draw_render_queue()

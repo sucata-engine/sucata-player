@@ -216,6 +216,22 @@ local runtime = {
 }
 sucata._runtime = runtime
 
+local debug_info_warned = false
+sucata.window.show_debug_info = function(show)
+  if not debug_info_warned then
+    debug_info_warned = true
+    io.write("\27[33m[WARN] sucata.window.show_debug_info is deprecated: press F1 or call sucata.devtools.open() to see the DevTools\27[0m\n")
+  end
+  if not sucata.debug then
+    return
+  end
+  if show then
+    sucata.devtools.open()
+  elseif rawget(sucata, "devtools") then
+    sucata.devtools.close()
+  end
+end
+
 local graphic = sucata.graphic
 local make_sprite = graphic._sprite
 local load_font = graphic.load_font
