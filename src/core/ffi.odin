@@ -44,6 +44,15 @@ Ffi_Quad :: struct {
 	tile_h:     f32,
 }
 
+Ffi_Shape :: struct {
+	tex:    u32,
+	z:      i32,
+	fixed:  i32,
+	shader: u32,
+	color:  [4]f32,
+	points: [8]f32,
+}
+
 Sprite :: struct {
 	image: u32,
 	color: [4]f32,
@@ -87,6 +96,7 @@ Ffi_Is_Hover :: #type proc "c" (id: [^]u8, len: uint, x, y, w, h: f32, z: i32, f
 
 Ffi_Rect :: #type proc "c" (tex: u32, x, y, w, h: f32, z: i32)
 Ffi_Rect_Ex :: #type proc "c" (quad: ^Ffi_Quad)
+Ffi_Shape_Fn :: #type proc "c" (shape: ^Ffi_Shape)
 Ffi_Draw_Text :: #type proc "c" (str: [^]u8, len: uint, x, y, size: f32, z: i32)
 Ffi_Draw_Text_Ex :: #type proc "c" (str: [^]u8, len: uint, text: ^Ffi_Text)
 
@@ -103,6 +113,7 @@ Ffi_Api :: struct {
 	gamepads: ^[MAX_GAMEPADS]Ffi_Gamepad,
 	is_hover: Ffi_Is_Hover,
 	stats:    ^Ffi_Stats,
+	shape:    Ffi_Shape_Fn,
 }
 
 FFI_INPUT_KEYS :: len(InputState{}.keys_down)
@@ -141,6 +152,7 @@ get_ffi_api :: proc() -> ^Ffi_Api {
 		gamepads  = &ffi_gamepads,
 		is_hover  = ffi_is_hover,
 		stats     = &ffi_stats,
+		shape     = ffi_shape,
 	}
 	return &ffi_api
 }
@@ -276,6 +288,29 @@ ffi_rect_ex :: proc "c" (q: ^Ffi_Quad) {
 			rotation = q.rotation,
 			atlas = sprite.atlas,
 			tile_size = {q.tile_w, q.tile_h},
+		},
+	)
+}
+
+ffi_shape :: proc "c" (s: ^Ffi_Shape) {
+	context = DEFAULT_CONTEXT
+	color := s.color
+	if s.tex != 0 {
+		color = get_sprite(s.tex).color
+	}
+	add_quad_to_render_queue(
+		s.z,
+		0,
+		s.shader,
+		s.fixed != 0,
+		false,
+		common.QuadProp {
+			position = {s.points[0], s.points[1]},
+			size = {s.points[2], s.points[3]},
+			scale = {s.points[4], s.points[5]},
+			origin = {s.points[6], s.points[7]},
+			color = color,
+			shape = true,
 		},
 	)
 }

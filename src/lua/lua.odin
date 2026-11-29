@@ -107,13 +107,27 @@ custom_loader :: proc "c" (L: ^lua.State) -> c.int {
 		}
 	}
 
-	fs_patterns := []string {
-		fmt.aprintf("%s.lua", module_path),
-		fmt.aprintf("%s/init.lua", module_path),
+	addon, _, rest := strings.partition(module_path, "/")
+	addon_patterns: [2]string
+	if rest != "" {
+		addon_patterns = {
+			fmt.tprintf("addon://%s/%s.lua", addon, rest),
+			fmt.tprintf("addon://%s/%s/init.lua", addon, rest),
+		}
+	} else {
+		addon_patterns = {fmt.tprintf("addon://%s/init.lua", addon), fmt.tprintf("addon://%s/%s.lua", addon, addon)}
 	}
-	defer {
-		for p in fs_patterns {
-			delete(p)
+
+	for pattern in addon_patterns {
+		if asset_data, ok := filesystem.get_asset(pattern); ok && len(asset_data) > 0 {
+			chunk_name := strings.clone_to_cstring(fmt.tprintf("@%s", pattern))
+			defer delete_cstring(chunk_name)
+
+			if lua.L_loadbuffer(L, raw_data(asset_data), c.size_t(len(asset_data)), chunk_name) == .OK {
+				return 1
+			}
+			lua.error(L)
+			return 0
 		}
 	}
 
@@ -269,6 +283,11 @@ init_lua :: proc(path: string, entity_file: string = "") {
 	chunk_name := strings.clone_to_cstring(fmt.tprintf("@%s", path))
 	defer delete_cstring(chunk_name)
 
+	lua.getglobal(L, "sucata")
+	lua.pushstring(L, cstring(raw_data(string(chunk_name)[1:])))
+	lua.setfield(L, -2, "_main")
+	lua.pop(L, 1)
+
 	if lua.L_loadbuffer(L, raw_data(asset_data), c.size_t(len(asset_data)), chunk_name) != .OK {
 		report_lua_error(L, "Failed to load Lua buffer")
 		boot_runtime(L, false)
@@ -360,7 +379,7 @@ create_runtime_data :: proc(L: ^lua.State) {
 	lua.pushboolean(L, b32(!core.is_build_mode))
 	lua.setfield(L, -2, "debug")
 
-	lua.createtable(L, 0, 10)
+	lua.createtable(L, 0, 11)
 	lua.pushinteger(L, lua.Integer(size_of(core.Ffi_Time)))
 	lua.setfield(L, -2, "time")
 	lua.pushinteger(L, lua.Integer(size_of(core.Ffi_Screen)))
@@ -381,6 +400,8 @@ create_runtime_data :: proc(L: ^lua.State) {
 	lua.setfield(L, -2, "camera")
 	lua.pushinteger(L, lua.Integer(size_of(core.Ffi_Stats)))
 	lua.setfield(L, -2, "stats")
+	lua.pushinteger(L, lua.Integer(size_of(core.Ffi_Shape)))
+	lua.setfield(L, -2, "shape")
 	lua.setfield(L, -2, "_sizes")
 
 	lua.pushcfunction(L, runtime_error)

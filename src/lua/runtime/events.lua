@@ -1,5 +1,6 @@
 local runtime = sucata._runtime
 local traceback = runtime.traceback
+local getinfo = debug and debug.getinfo
 
 local events = {}
 local handlers = {}
@@ -27,7 +28,44 @@ function events.on(owner, name, fn)
     list = {}
     handlers[name] = list
   end
-  list[#list + 1] = { owner = id, fn = fn }
+  local info = getinfo and getinfo(2, "S")
+  local source = info and info.what == "main" and info.source or nil
+  list[#list + 1] = { owner = id, fn = fn, source = source }
+end
+
+function events._drop_source(source)
+  local removed = {}
+  for key, list in pairs(handlers) do
+    local j = 0
+    for i = 1, #list do
+      local handler = list[i]
+      if handler.source == source then
+        removed[#removed + 1] = { name = key, handler = handler }
+      else
+        j = j + 1
+        list[j] = handler
+      end
+    end
+    for i = #list, j + 1, -1 do
+      list[i] = nil
+    end
+    if j == 0 then
+      handlers[key] = nil
+    end
+  end
+  return removed
+end
+
+function events._restore(removed)
+  for i = 1, #removed do
+    local entry = removed[i]
+    local list = handlers[entry.name]
+    if not list then
+      list = {}
+      handlers[entry.name] = list
+    end
+    list[#list + 1] = entry.handler
+  end
 end
 
 function events.off(owner, name)

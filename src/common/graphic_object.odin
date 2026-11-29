@@ -48,6 +48,7 @@ QuadProp :: struct {
 	rotation:  f32,
 	atlas:     AtlasProps,
 	tile_size: [2]f32,
+	shape:     bool,
 }
 
 GroupObjectProps :: struct {

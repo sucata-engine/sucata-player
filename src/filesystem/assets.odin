@@ -217,7 +217,7 @@ unload_assets :: proc() {
 
 @(private = "file")
 is_archive_path :: proc(file_path: string, from_system: bool) -> bool {
-	return filesystem.is_bundle && !from_system && strings.has_prefix(file_path, "src://")
+	return filesystem.is_bundle && !from_system && (strings.has_prefix(file_path, "src://") || strings.has_prefix(file_path, ADDON_SCHEME))
 }
 
 get_asset :: proc(file_path: string, from_system: bool = false) -> (data: []byte, ok: bool) {
@@ -241,7 +241,7 @@ get_asset :: proc(file_path: string, from_system: bool = false) -> (data: []byte
 		return nil, false
 	}
 
-	return load_asset(file_path[len("src://"):])
+	return load_asset(archive_key(file_path))
 }
 
 release_asset :: proc(file_path: string, from_system: bool = false) {
@@ -254,7 +254,7 @@ release_asset :: proc(file_path: string, from_system: bool = false) {
 		return
 	}
 
-	if entry := get_entry(file_path[len("src://"):]); entry != nil && entry.cache != nil {
+	if entry := get_entry(archive_key(file_path)); entry != nil && entry.cache != nil {
 		delete(entry.cache)
 		entry.cache = nil
 	}
@@ -264,7 +264,7 @@ get_image_size :: proc(file_path: string) -> (width: i32, height: i32, ok: bool)
 	if !is_archive_path(file_path, false) {
 		return 0, 0, false
 	}
-	entry := get_entry(file_path[len("src://"):])
+	entry := get_entry(archive_key(file_path))
 	if entry == nil || entry.width <= 0 || entry.height <= 0 {
 		return 0, 0, false
 	}

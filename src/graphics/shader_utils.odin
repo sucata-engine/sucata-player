@@ -23,8 +23,15 @@ quad_uv :: #force_inline proc(object: common.QuadProp, image: Image, tiled: bool
 	return calculate_atlas_uv(object.atlas, f32(image.width), f32(image.height))
 }
 
+quad_points :: #force_inline proc(object: common.QuadProp) -> [4][2]f32 {
+	if object.shape {
+		return {object.position, object.size, object.scale, object.origin}
+	}
+	return to_world_space_2d(object.position, object.size, object.scale, object.origin, object.rotation)
+}
+
 write_quad_vertices :: #force_inline proc(dst: []f32, object: common.QuadProp, image: Image, tiled: bool) {
-	points := to_world_space_2d(object.position, object.size, object.scale, object.origin, object.rotation)
+	points := quad_points(object)
 	uv := quad_uv(object, image, tiled)
 	color := object.color
 	for i in 0 ..< 4 {
@@ -48,7 +55,7 @@ append_custom_quad_vertices :: proc(
 	tiled: bool,
 	custom_shader: CustomShader,
 ) {
-	points := to_world_space_2d(object.position, object.size, object.scale, object.origin, object.rotation)
+	points := quad_points(object)
 	uv_pos := quad_uv(object, image, tiled)
 	quad_color := Vec4{object.color[0], object.color[1], object.color[2], object.color[3]}
 	shader_params := custom_shader.attributes

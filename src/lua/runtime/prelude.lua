@@ -100,6 +100,15 @@ typedef struct {
 } sucata_mouse;
 
 typedef struct {
+  uint32_t tex;
+  int32_t z;
+  int32_t fixed;
+  uint32_t shader;
+  float color[4];
+  float points[8];
+} sucata_shape;
+
+typedef struct {
   float position[2];
   float zoom;
   float rotation;
@@ -118,6 +127,7 @@ typedef struct {
   sucata_gamepad *gamepads;
   int32_t (*is_hover)(const char *, size_t, float, float, float, float, int32_t, int32_t);
   sucata_stats *stats;
+  void (*shape)(sucata_shape *);
 } sucata_api;
 ]]
 
@@ -132,6 +142,7 @@ assert(ffi.sizeof("sucata_gamepad") == sizes.gamepad, "sucata: sucata_gamepad la
 assert(ffi.sizeof("sucata_mouse") == sizes.mouse, "sucata: sucata_mouse layout mismatch")
 assert(ffi.sizeof("sucata_camera") == sizes.camera, "sucata: sucata_camera layout mismatch")
 assert(ffi.sizeof("sucata_stats") == sizes.stats, "sucata: sucata_stats layout mismatch")
+assert(ffi.sizeof("sucata_shape") == sizes.shape, "sucata: sucata_shape layout mismatch")
 
 local resolve_path = sucata._resolve_path
 local raw_load = ffi.load
@@ -164,6 +175,7 @@ local c_rect = api.rect
 local c_rect_ex = api.rect_ex
 local c_text = api.text
 local c_text_ex = api.text_ex
+local c_shape = api.shape
 
 local traceback = debug.traceback
 local report_error = sucata._error
@@ -309,6 +321,95 @@ graphic.rect = function(tex, x, y, w, h, z, rotation, scale_x, scale_y, origin_x
   q.tile_w, q.tile_h = tile_w or 0, tile_h or tile_w or 0
   q.shader = shader or 0
   c_rect_ex(q)
+end
+
+local shape = ffi.new("sucata_shape")
+local sqrt = math.sqrt
+
+local function shape_color(color, fn)
+  local s = shape
+  if color == nil or color == true then
+    s.tex = 0
+    s.color[0], s.color[1], s.color[2], s.color[3] = 1, 1, 1, 1
+  elseif type(color) == "number" then
+    s.tex = color
+  elseif type(color) == "table" then
+    s.tex = 0
+    s.color[0] = color.r or color[1] or 1
+    s.color[1] = color.g or color[2] or 1
+    s.color[2] = color.b or color[3] or 1
+    s.color[3] = color.a or color[4] or 1
+  else
+    error(fn .. ": color must be a handle from graphic.color or a table {r, g, b, a}", 3)
+  end
+end
+
+local function vector(v, fn, name)
+  if type(v) ~= "table" then
+    error(fn .. ": " .. name .. " must be a Vector2 {x = ..., y = ...}", 3)
+  end
+  return v.x or v[1] or 0, v.y or v[2] or 0
+end
+
+local function emit_shape(z, fixed, ax, ay, bx, by, cx, cy, dx, dy)
+  local s = shape
+  local p = s.points
+  p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7] = ax, ay, bx, by, cx, cy, dx, dy
+  s.z = z or 0
+  s.fixed = fixed and 1 or 0
+  s.shader = 0
+  c_shape(s)
+end
+
+local function emit_line(ax, ay, bx, by, thickness, z, fixed)
+  local dx, dy = bx - ax, by - ay
+  local length = sqrt(dx * dx + dy * dy)
+  if length == 0 then
+    return
+  end
+  local half = (thickness or 1) * 0.5 / length
+  local nx, ny = -dy * half, dx * half
+  emit_shape(z, fixed, ax + nx, ay + ny, ax - nx, ay - ny, bx - nx, by - ny, bx + nx, by + ny)
+end
+
+graphic.pixel = function(points, color, z, size, fixed)
+  if type(points) ~= "table" then
+    error("pixel: points must be a Vector2 or a list of Vector2", 2)
+  end
+  shape_color(color, "pixel")
+  size = size or 1
+  if points.x ~= nil or type(points[1]) == "number" then
+    local x, y = vector(points, "pixel", "position")
+    emit_shape(z, fixed, x, y, x, y + size, x + size, y + size, x + size, y)
+    return
+  end
+  for i = 1, #points do
+    local x, y = vector(points[i], "pixel", "position")
+    emit_shape(z, fixed, x, y, x, y + size, x + size, y + size, x + size, y)
+  end
+end
+
+graphic.line = function(from, to, color, thickness, z, fixed)
+  local ax, ay = vector(from, "line", "from")
+  local bx, by = vector(to, "line", "to")
+  shape_color(color, "line")
+  emit_line(ax, ay, bx, by, thickness, z, fixed)
+end
+
+graphic.triangle = function(a, b, c, fill, z, fixed, outline, thickness)
+  local ax, ay = vector(a, "triangle", "a")
+  local bx, by = vector(b, "triangle", "b")
+  local cx, cy = vector(c, "triangle", "c")
+  if fill ~= false then
+    shape_color(fill, "triangle")
+    emit_shape(z, fixed, ax, ay, bx, by, cx, cy, cx, cy)
+  end
+  if outline ~= nil and outline ~= false then
+    shape_color(outline, "triangle")
+    emit_line(ax, ay, bx, by, thickness, z, fixed)
+    emit_line(bx, by, cx, cy, thickness, z, fixed)
+    emit_line(cx, cy, ax, ay, thickness, z, fixed)
+  end
 end
 
 local ALIGN = { left = 0, center = 1, right = 2 }
@@ -511,7 +612,14 @@ end
 local function module_name_of(path)
   local relative = path:match("^src://(.+)%.lua$")
   if not relative then
-    return nil
+    local addon, rest = path:match("^addon://([^/]+)/(.+)%.lua$")
+    if not addon then
+      return nil
+    end
+    if rest == "init" or rest == addon then
+      return addon
+    end
+    relative = addon .. "/" .. rest
   end
   relative = relative:gsub("/init$", "")
   return (relative:gsub("/", "."))
@@ -537,18 +645,65 @@ local function patch_table(old, new, seen)
   end
 end
 
-local function reload_module(name)
+local function drop_handlers(path)
+  local events = package.loaded["sucata.events"]
+  if type(events) == "table" and type(events._drop_source) == "function" then
+    return events._drop_source("@" .. path)
+  end
+end
+
+local function restore_handlers(removed)
+  local events = package.loaded["sucata.events"]
+  if removed and type(events) == "table" and type(events._restore) == "function" then
+    events._restore(removed)
+  end
+end
+
+local function reload_module(name, path)
   local old = package.loaded[name]
   package.loaded[name] = nil
+  local removed = drop_handlers(path)
   local ok, result = xpcall(require, traceback, name)
   if not ok then
     package.loaded[name] = old
+    restore_handlers(removed)
     return false, result
   end
   if type(old) == "table" and type(result) == "table" and old ~= result then
     patch_table(old, result, {})
     package.loaded[name] = old
   end
+  return true
+end
+
+local function reload_main(path)
+  local file = path
+  if path:find("://", 1, true) and resolve_path then
+    file = resolve_path(path)
+  end
+  local chunk, load_err = loadfile(file)
+  if not chunk then
+    return false, load_err
+  end
+  local removed = drop_handlers(path)
+  local ok, result = xpcall(chunk, traceback)
+  if not ok then
+    restore_handlers(removed)
+    return false, result
+  end
+  if type(result) ~= "table" then
+    return true
+  end
+  local unit = rawget(result, "_addon") or result
+  for i = 1, #units do
+    if units[i].name == "root" then
+      if units[i].addon ~= unit then
+        patch_table(units[i].addon, unit, {})
+      end
+      return true
+    end
+  end
+  use(result, "root")
   return true
 end
 
@@ -562,12 +717,26 @@ end
 sucata._reload = function(path)
   local name = module_name_of(path)
   local status = "asset"
+  local main = rawget(sucata, "_main")
 
-  if name == "manifest" or (name == nil and path:sub(-4) == ".lua") then
+  if main ~= nil and path == main then
+    local ok, err = reload_main(path)
+    if ok then
+      status = "ok"
+      rebuild()
+      local scene = package.loaded["sucata.scene"]
+      if type(scene) == "table" and type(scene._refresh) == "function" then
+        scene._refresh()
+      end
+    else
+      status = "error"
+      runtime.report("[reload][" .. path .. "]", err)
+    end
+  elseif name == "manifest" or (name == nil and path:sub(-4) == ".lua") then
     status = "restart"
     report_error("[reload] " .. path .. " changed, restart the game to apply it")
   elseif name and package.loaded[name] ~= nil then
-    local ok, err = reload_module(name)
+    local ok, err = reload_module(name, path)
     if ok then
       status = "ok"
       rebuild()

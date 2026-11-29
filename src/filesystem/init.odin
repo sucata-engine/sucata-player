@@ -16,6 +16,7 @@ init_run_paths :: proc(file: string, default_file: string = "main.lua") {
 	}
 
 	filesystem.is_bundle = false
+	load_addon_dirs()
 	filesystem.src = strings.clone(filepath.dir(filesystem.file))
 	filesystem.build = strings.clone(filesystem.src)
 	filesystem.name = filepath.base(filesystem.src)
@@ -33,6 +34,7 @@ init_run_paths :: proc(file: string, default_file: string = "main.lua") {
 }
 
 uninit_paths :: proc() {
+	unload_addon_dirs()
 	delete(filesystem.build)
 	delete(filesystem.data)
 	delete(filesystem.file)
