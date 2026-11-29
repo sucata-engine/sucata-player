@@ -409,6 +409,21 @@ create_runtime_data :: proc(L: ^lua.State) {
 
 	lua.pushcfunction(L, runtime_resolve_path)
 	lua.setfield(L, -2, "_resolve_path")
+
+	lua.pushcfunction(L, runtime_native_path)
+	lua.setfield(L, -2, "_native_path")
+}
+
+runtime_native_path :: proc "c" (L: ^lua.State) -> c.int {
+	context = core.DEFAULT_CONTEXT
+	if !lua_common.validate_string(L, 1, "_native_path") do return 0
+	path, ok := native_library_path(string(lua.tostring(L, 1)))
+	if !ok {
+		lua.pushnil(L)
+		return 1
+	}
+	lua.pushlstring(L, cstring(raw_data(path)), c.size_t(len(path)))
+	return 1
 }
 
 runtime_gamepad_name :: proc "c" (L: ^lua.State) -> c.int {

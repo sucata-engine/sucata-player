@@ -4,6 +4,8 @@ import "../common"
 import "../core"
 import "../filesystem"
 import "core:c"
+import "core:fmt"
+import "core:path/filepath"
 import "core:strings"
 import lua "../luajit"
 
@@ -37,6 +39,8 @@ apply_manifest :: proc(L: ^lua.State) {
 		return
 	}
 	manifest := lua.gettop(L)
+
+	read_native_libs(L, manifest)
 
 	if icon, ok := manifest_string(L, manifest, "icon"); ok {
 		core.windowConfig.icon = icon
@@ -94,6 +98,73 @@ apply_manifest :: proc(L: ^lua.State) {
 	if debug_info, ok := manifest_flag(L, window, "show_debug_info"); ok {
 		core.windowConfig.draw_debug_info = debug_info != 0
 	}
+}
+
+when ODIN_OS == .Windows {
+	NATIVE_TARGET :: "windows"
+} else when ODIN_OS == .Darwin {
+	NATIVE_TARGET :: "macos"
+} else {
+	NATIVE_TARGET :: "linux"
+}
+
+native_libs: map[string]string
+
+@(private = "file")
+read_native_libs :: proc(L: ^lua.State, manifest: c.int) {
+	unload_native_libs()
+
+	lua.getfield(L, manifest, "native")
+	defer lua.pop(L, 1)
+	if !lua.istable(L, -1) {
+		return
+	}
+
+	lua.pushnil(L)
+	for lua.next(L, -2) != 0 {
+		defer lua.pop(L, 1)
+		if lua.type(L, -2) != .STRING {
+			continue
+		}
+		name := string(lua.tostring(L, -2))
+
+		#partial switch lua.type(L, -1) {
+		case .STRING:
+			native_libs[strings.clone(name)] = strings.clone(string(lua.tostring(L, -1)))
+		case .TABLE:
+			lua.getfield(L, -1, NATIVE_TARGET)
+			#partial switch lua.type(L, -1) {
+			case .STRING:
+				native_libs[strings.clone(name)] = strings.clone(string(lua.tostring(L, -1)))
+			case .TABLE:
+				lua.rawgeti(L, -1, 1)
+				if lua.type(L, -1) == .STRING {
+					native_libs[strings.clone(name)] = strings.clone(string(lua.tostring(L, -1)))
+				}
+				lua.pop(L, 1)
+			}
+			lua.pop(L, 1)
+		}
+	}
+}
+
+unload_native_libs :: proc() {
+	for name, path in native_libs {
+		delete(name)
+		delete(path)
+	}
+	clear(&native_libs)
+}
+
+native_library_path :: proc(name: string) -> (path: string, ok: bool) {
+	source, found := native_libs[name]
+	if !found {
+		return "", false
+	}
+	if filesystem.filesystem.is_bundle {
+		return fmt.tprintf("%s/%s", filesystem.filesystem.build, filepath.base(source)), true
+	}
+	return filesystem.get_path(source), true
 }
 
 @(private = "file")

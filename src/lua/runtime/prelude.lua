@@ -145,6 +145,7 @@ assert(ffi.sizeof("sucata_stats") == sizes.stats, "sucata: sucata_stats layout m
 assert(ffi.sizeof("sucata_shape") == sizes.shape, "sucata: sucata_shape layout mismatch")
 
 local resolve_path = sucata._resolve_path
+local native_path = sucata._native_path
 local raw_load = ffi.load
 local LIB_EXT = ffi.os == "Windows" and ".dll" or ffi.os == "OSX" and ".dylib" or ".so"
 
@@ -154,6 +155,18 @@ ffi.load = function(name, global)
   end
   if not name:find("://", 1, true) then
     return raw_load(name, global)
+  end
+  local native = name:match("^native://(.+)$")
+  if native then
+    local path = native_path(native)
+    if not path then
+      error("ffi.load: no native library \"" .. native .. "\" for this platform in manifest.lua (native." .. native .. ")", 2)
+    end
+    local ok, lib = pcall(raw_load, path, global)
+    if not ok then
+      error(lib, 2)
+    end
+    return lib
   end
   local path = resolve_path(name)
   local ok, lib = pcall(raw_load, path, global)
