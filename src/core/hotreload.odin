@@ -3,6 +3,7 @@ package core
 import "../common"
 import "../filesystem"
 import "../graphics"
+import audio "./audio"
 import "core:path/filepath"
 import "core:strings"
 import lua "../luajit"
@@ -38,6 +39,7 @@ reload_file :: proc(path: string) {
 	case ".png", ".jpg", ".jpeg", ".bmp", ".tga":
 		graphics.reload_image(path)
 	case ".wav", ".mp3", ".ogg", ".flac":
+		audio.forget_clip(path)
 		filesystem.forget_asset(path)
 	case ".schd":
 		filesystem.release_asset(path)

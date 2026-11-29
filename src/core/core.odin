@@ -3,7 +3,7 @@ package core
 import "../common"
 import "../graphics"
 import "base:runtime"
-import "core:sort"
+import "core:slice"
 import "core:strings"
 import sapp "shared:sokol/app"
 import lua "../luajit"
@@ -263,30 +263,18 @@ draw_render_queue :: proc() {
 	graphics.flush_draw_commands()
 }
 
+render_z_index :: proc(object: common.GraphicObjectProps) -> i32 {
+	switch v in object {
+	case common.TextObjectProps:
+		return v.zIndex
+	case common.GroupObjectProps:
+		return v.z_index
+	}
+	return 0
+}
+
 order_render_queue :: proc() {
-	sort.quick_sort_proc(
-		renderQueue[:],
-		proc(a: common.GraphicObjectProps, b: common.GraphicObjectProps) -> int {
-			a_z_index: i32
-			b_z_index: i32
-
-			switch v in a {
-			case common.TextObjectProps:
-				a_z_index = v.zIndex
-			case common.GroupObjectProps:
-				a_z_index = v.z_index
-			}
-
-			switch v in b {
-			case common.TextObjectProps:
-				b_z_index = v.zIndex
-			case common.GroupObjectProps:
-				b_z_index = v.z_index
-			}
-
-			if a_z_index < b_z_index {return -1}
-			if a_z_index > b_z_index {return 1}
-			return 0
-		},
-	)
+	slice.stable_sort_by(renderQueue[:], proc(a, b: common.GraphicObjectProps) -> bool {
+		return render_z_index(a) < render_z_index(b)
+	})
 }

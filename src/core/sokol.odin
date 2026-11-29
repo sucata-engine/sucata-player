@@ -176,7 +176,9 @@ frame_callback :: proc "c" () {
 
 	calc_time()
 	sync_ffi_frame()
+	audio_start := st.now()
 	audio.update()
+	ffi_stats.audio_ms = st.ms(st.since(audio_start))
 	poll_hot_reload()
 
 	poll_gamepad_events()
@@ -213,6 +215,7 @@ frame_callback :: proc "c" () {
 	is_draw_step = false
 	sg.end_pass()
 
+	present_start := st.now()
 	graphics.preprocess_postfx(&graphics.offscreen)
 
 	swapchain_action := sg.Pass_Action{}
@@ -241,11 +244,14 @@ frame_callback :: proc "c" () {
 	sg.end_pass()
 
 	sg.commit()
+	ffi_stats.present_ms = st.ms(st.since(present_start))
 	elapsed_time = 0.0
 
 	clear_input()
 	clear_gamepad_states()
+	late_start := st.now()
 	run_phase(.Late)
+	ffi_stats.late_ms = st.ms(st.since(late_start))
 
 	update_ffi_stats(frame_start_time)
 

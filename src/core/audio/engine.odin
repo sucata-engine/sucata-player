@@ -7,14 +7,25 @@ import "core:strings"
 import ma "vendor:miniaudio"
 
 Sound :: struct {
-	id:      u32,
-	group:   string,
-	decoder: ma.decoder,
-	sound:   ma.sound,
-	volume:  f32,
-	pitch:   f32,
-	looping: bool,
-	paused:  bool,
+	id:        u32,
+	group:     string,
+	decoder:   ma.decoder,
+	buffer:    ma.audio_buffer,
+	streaming: bool,
+	sound:     ma.sound,
+	volume:    f32,
+	pitch:     f32,
+	looping:   bool,
+	paused:    bool,
+}
+
+PCM_CACHE_MAX_BYTES :: 8 * 1024 * 1024
+
+Pcm_Clip :: struct {
+	data:        []f32,
+	frames:      u64,
+	channels:    u32,
+	sample_rate: u32,
 }
 
 AudioGroup :: struct {
@@ -27,6 +38,7 @@ engine: ma.engine
 engine_ready: bool
 groups: map[string]AudioGroup
 sounds: map[u32]^Sound
+clips: map[string]^Pcm_Clip
 next_id: u32 = 1
 
 engine_context: runtime.Context
@@ -63,11 +75,84 @@ create_audio_group :: proc(group: string) -> (^AudioGroup, bool) {
 	return &groups[key], true
 }
 
+uninit_source :: proc(s: ^Sound) {
+	if s.streaming {
+		ma.decoder_uninit(&s.decoder)
+	} else {
+		ma.audio_buffer_uninit(&s.buffer)
+	}
+}
+
 destroy_sound :: proc(s: ^Sound) {
 	ma.sound_uninit(&s.sound)
-	ma.decoder_uninit(&s.decoder)
+	uninit_source(s)
 	delete(s.group)
 	free(s)
+}
+
+decode_clip :: proc(asset_data: []byte) -> ^Pcm_Clip {
+	config := ma.decoder_config_init(.f32, 0, 0)
+	decoder: ma.decoder
+	if ma.decoder_init_memory(raw_data(asset_data), c.size_t(len(asset_data)), &config, &decoder) != .SUCCESS {
+		return nil
+	}
+	defer ma.decoder_uninit(&decoder)
+
+	format: ma.format
+	channels, sample_rate: u32
+	if ma.decoder_get_data_format(&decoder, &format, &channels, &sample_rate, nil, 0) != .SUCCESS || channels == 0 {
+		return nil
+	}
+
+	length: u64
+	if ma.decoder_get_length_in_pcm_frames(&decoder, &length) != .SUCCESS || length == 0 {
+		return nil
+	}
+	if length * u64(channels) * size_of(f32) > PCM_CACHE_MAX_BYTES {
+		return nil
+	}
+
+	data := make([]f32, int(length) * int(channels))
+	read: u64
+	ma.decoder_read_pcm_frames(&decoder, raw_data(data), length, &read)
+	if read == 0 {
+		delete(data)
+		return nil
+	}
+
+	clip := new(Pcm_Clip)
+	clip^ = Pcm_Clip {
+		data        = data,
+		frames      = read,
+		channels    = channels,
+		sample_rate = sample_rate,
+	}
+	return clip
+}
+
+get_clip :: proc(sound_path: string) -> ^Pcm_Clip {
+	if clip, known := clips[sound_path]; known {
+		return clip
+	}
+
+	asset_data, asset_ok := filesystem.get_asset(sound_path)
+	if !asset_ok || len(asset_data) == 0 {
+		return nil
+	}
+
+	clip := decode_clip(asset_data)
+	clips[strings.clone(sound_path)] = clip
+	if clip != nil {
+		filesystem.release_asset(sound_path)
+	}
+	return clip
+}
+
+forget_clip :: proc(sound_path: string) {
+	if sound_path in clips {
+		key, _ := delete_key(&clips, sound_path)
+		delete(key)
+	}
 }
 
 shutdown :: proc() {
@@ -80,6 +165,16 @@ shutdown :: proc() {
 	}
 	delete(sounds)
 	sounds = {}
+
+	for key, clip in clips {
+		if clip != nil {
+			delete(clip.data)
+			free(clip)
+		}
+		delete(key)
+	}
+	delete(clips)
+	clips = {}
 
 	for key, g in groups {
 		ma.sound_group_uninit(g.handle)
@@ -124,32 +219,39 @@ load_sound :: proc(sound_path: string, group: string = "default") -> (u32, bool)
 		return 0, false
 	}
 
-	asset_data, asset_ok := filesystem.get_asset(sound_path)
-	if !asset_ok || len(asset_data) == 0 {
-		return 0, false
-	}
-
 	audio_group, group_ok := create_audio_group(group)
 	if !group_ok {
 		return 0, false
 	}
 
 	s := new(Sound)
+	source: ^ma.data_source
 
-	if ma.decoder_init_memory(raw_data(asset_data), c.size_t(len(asset_data)), nil, &s.decoder) != .SUCCESS {
-		free(s)
-		return 0, false
+	if clip := get_clip(sound_path); clip != nil {
+		config := ma.audio_buffer_config_init(.f32, clip.channels, clip.frames, raw_data(clip.data), nil)
+		config.sampleRate = clip.sample_rate
+		if ma.audio_buffer_init(&config, &s.buffer) != .SUCCESS {
+			free(s)
+			return 0, false
+		}
+		source = (^ma.data_source)(&s.buffer)
+	} else {
+		asset_data, asset_ok := filesystem.get_asset(sound_path)
+		if !asset_ok || len(asset_data) == 0 {
+			free(s)
+			return 0, false
+		}
+		if ma.decoder_init_memory(raw_data(asset_data), c.size_t(len(asset_data)), nil, &s.decoder) != .SUCCESS {
+			free(s)
+			return 0, false
+		}
+		s.streaming = true
+		source = (^ma.data_source)(&s.decoder)
 	}
 
-	if ma.sound_init_from_data_source(
-		   &engine,
-		   (^ma.data_source)(&s.decoder),
-		   {.NO_SPATIALIZATION},
-		   audio_group.handle,
-		   &s.sound,
-	   ) !=
+	if ma.sound_init_from_data_source(&engine, source, {.NO_SPATIALIZATION}, audio_group.handle, &s.sound) !=
 	   .SUCCESS {
-		ma.decoder_uninit(&s.decoder)
+		uninit_source(s)
 		free(s)
 		return 0, false
 	}

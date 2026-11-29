@@ -6,6 +6,7 @@ AUDIO_NAMESPACE :: lua_common.LuaNamespace {
 	name      = "audio",
 	functions = []lua_common.LuaFunction {
 		PLAY_FUNCTION,
+		PRELOAD_FUNCTION,
 		STOP_FUNCTION,
 		PAUSE_FUNCTION,
 		UNPAUSE_FUNCTION,

@@ -42,6 +42,9 @@ typedef struct {
   double texture_bytes;
   int32_t draw_calls;
   int32_t textures;
+  double audio_ms;
+  double present_ms;
+  double late_ms;
 } sucata_stats;
 
 typedef struct {

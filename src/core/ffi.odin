@@ -21,6 +21,9 @@ Ffi_Stats :: struct {
 	texture_bytes: f64,
 	draw_calls:    i32,
 	textures:      i32,
+	audio_ms:      f64,
+	present_ms:    f64,
+	late_ms:       f64,
 }
 
 Ffi_Screen :: struct {

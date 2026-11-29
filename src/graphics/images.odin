@@ -2,6 +2,7 @@ package graphics
 
 import "../filesystem"
 import "core:strings"
+import "core:time"
 import sg "shared:sokol/gfx"
 import stbi "vendor:stb/image"
 
@@ -10,6 +11,11 @@ DEFAULT_IMAGE_KEY :: "__default__"
 HOT_TEXTURE_USE_THRESHOLD_DEFAULT :: 300
 hot_texture_use_threshold: int = HOT_TEXTURE_USE_THRESHOLD_DEFAULT
 
+UNUSED_TEXTURE_SECONDS_DEFAULT :: 5.0
+UNUSED_TEXTURE_CHECK_SECONDS :: 0.5
+unused_texture_seconds: f64 = UNUSED_TEXTURE_SECONDS_DEFAULT
+last_unused_check: time.Tick
+
 Image :: struct {
 	width:     i32,
 	height:    i32,
@@ -17,10 +23,10 @@ Image :: struct {
 	use_count: int,
 	hot:       bool,
 	gpu_bytes: int,
+	last_used: time.Tick,
 }
 
 images_loaded: map[string]Image = map[string]Image{}
-images_used: map[string]bool = map[string]bool{}
 
 load_default_image :: proc() {
 	white_pixel: [4]u8 = {255, 255, 255, 255}
@@ -44,14 +50,13 @@ load_image :: proc(_path: string) -> Image {
 		return images_loaded[DEFAULT_IMAGE_KEY]
 	}
 
-	if value, ok := images_loaded[_path]; ok {
-		images_used[_path] = true
+	if value, ok := &images_loaded[_path]; ok {
+		value.last_used = time.tick_now()
 		value.use_count += 1
 		if hot_texture_use_threshold > 0 && value.use_count >= hot_texture_use_threshold {
 			value.hot = true
 		}
-		images_loaded[_path] = value
-		return value
+		return value^
 	}
 
 	file_path := strings.clone(_path)
@@ -91,8 +96,8 @@ load_image :: proc(_path: string) -> Image {
 		height    = logical_h,
 		view      = view,
 		gpu_bytes = int(w) * int(h) * 4,
+		last_used = time.tick_now(),
 	}
-	images_used[file_path] = true
 	return images_loaded[file_path]
 }
 
@@ -115,9 +120,7 @@ destroy_images :: proc() {
 		}
 	}
 	delete(images_loaded)
-	delete(images_used)
 	images_loaded = {}
-	images_used = {}
 }
 
 destroy_image :: proc(file_path: string) {
@@ -127,27 +130,27 @@ destroy_image :: proc(file_path: string) {
 	if value, ok := images_loaded[file_path]; ok {
 		sg.destroy_image(sg.query_view_image(value.view))
 		sg.destroy_view(value.view)
-		delete_key(&images_used, file_path)
 		owned_key, _ := delete_key(&images_loaded, file_path)
 		delete(owned_key)
 	}
 }
 
 destroy_unused_images :: proc() {
+	now := time.tick_now()
+	if time.duration_seconds(time.tick_diff(last_unused_check, now)) < UNUSED_TEXTURE_CHECK_SECONDS {
+		return
+	}
+	last_unused_check = now
+
 	unused := make([dynamic]string, context.temp_allocator)
 
-	for file_path, &used in images_used {
-		if used {
-			used = false
+	for file_path, image in images_loaded {
+		if file_path == DEFAULT_IMAGE_KEY || image.hot {
 			continue
 		}
-		if file_path == DEFAULT_IMAGE_KEY {
-			continue
+		if time.duration_seconds(time.tick_diff(image.last_used, now)) >= unused_texture_seconds {
+			append(&unused, file_path)
 		}
-		if image, ok := images_loaded[file_path]; ok && image.hot {
-			continue
-		}
-		append(&unused, file_path)
 	}
 
 	for file_path in unused {

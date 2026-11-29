@@ -98,6 +98,12 @@ queue_text :: proc(props: common.TextObjectProps) {
 		return
 	}
 
+	floats_per_quad := has_custom_shader ? custom_shader.attributes_size * 4 : QUAD_FLOATS
+	quad_count := floats_per_quad > 0 ? len(vertex_scratch) / floats_per_quad : 0
+	if quad_count == 0 {
+		return
+	}
+
 	vertex_offset := stream_push(&text_stream, vertex_scratch[:])
 
 	append(
@@ -110,7 +116,7 @@ queue_text :: proc(props: common.TextObjectProps) {
 			index_buffer = text_ib,
 			views = get_views_data(font.image),
 			samplers = {0 = text_sampler},
-			index_count = len(props.text) * 6,
+			index_count = min(quad_count, MAX_QUADS) * 6,
 		},
 	)
 }
