@@ -49,7 +49,4 @@ fi
 
 ODIN_ROOT="$ODIN_ROOT" sh "$ODIN_ROOT/vendor/miniaudio/src/build_miniaudio.sh"
 
-git clone https://github.com/laytan/odin-http.git
-mv ./odin-http ./http
-rm -rf odin-http
 "$SCRIPTS_DIR/install-luajit/unix.sh"

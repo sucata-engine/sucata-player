@@ -12,4 +12,5 @@ WindowConfig :: struct {
 	draw_debug_info: bool,
 	keep_aspect:     i32,
 	icon:            string,
+	high_dpi:        bool,
 }

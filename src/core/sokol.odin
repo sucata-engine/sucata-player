@@ -78,7 +78,7 @@ init_sokol :: proc() {
 			logger = sapp.Logger(shelpers.logger(&DEFAULT_CONTEXT)),
 			swap_interval = windowConfig.vsync,
 			fullscreen = windowConfig.fullscreen,
-			high_dpi = true,
+			high_dpi = windowConfig.high_dpi,
 			icon = icon_desc,
 			init_cb = init_callback,
 			frame_cb = frame_callback,

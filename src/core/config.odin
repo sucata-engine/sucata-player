@@ -17,6 +17,7 @@ windowConfig := common.WindowConfig {
 	draw_debug_info = false,
 	keep_aspect     = 0,
 	icon            = "",
+	high_dpi        = true,
 }
 
 set_mouse_lock :: proc(mouse_lock: b32) {

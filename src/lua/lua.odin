@@ -256,6 +256,8 @@ init_lua :: proc(path: string, entity_file: string = "") {
 		return
 	}
 
+	apply_manifest(L)
+
 	asset_data, found := filesystem.get_asset(path)
 	if !found || len(asset_data) == 0 {
 		common.print_error("Failed to find Lua asset: %s", path)

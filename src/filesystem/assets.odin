@@ -1,6 +1,7 @@
 package filesystem
 
 import "../common"
+import "core:encoding/endian"
 import "core:encoding/json"
 import "core:os"
 import "core:strings"
@@ -11,36 +12,70 @@ asset_index: map[string]int = {}
 
 file_cache: map[string][]byte = {}
 
+V2_PREFIX_SIZE :: 4 + 4 + 8
+
 load_assets :: proc(asset_path: string) -> bool {
-	file_data, read_ok := os.read_entire_file_from_path(asset_path, context.allocator)
-	if read_ok != nil {
+	handle, open_err := os.open(asset_path)
+	if open_err != nil {
 		return false
 	}
-	defer delete(file_data)
+	defer os.close(handle)
 
-	if len(file_data) < 8 {
+	prefix: [V2_PREFIX_SIZE]byte
+	read_n, _ := os.read(handle, prefix[:])
+
+	version := 1
+	header_offset := 8
+	header_size: u64
+
+	if read_n >= V2_PREFIX_SIZE && string(prefix[:4]) == common.ASSETS_MAGIC {
+		v, _ := endian.get_u32(prefix[4:8], .Little)
+		version = int(v)
+		if version != common.ASSETS_VERSION {
+			common.print_error(
+				"Unsupported assets archive version %d (expected %d)",
+				version,
+				common.ASSETS_VERSION,
+			)
+			return false
+		}
+		header_size, _ = endian.get_u64(prefix[8:16], .Little)
+		header_offset = V2_PREFIX_SIZE
+	} else if read_n >= 8 {
+		header_size = (^u64)(raw_data(prefix[:8]))^
+	} else {
 		return false
 	}
 
-	header_size := (^u64)(raw_data(file_data))^
-
-	if header_size == 0 || int(header_size) > len(file_data) - 8 {
+	file_size, size_err := os.file_size(handle)
+	if size_err != nil ||
+	   header_size == 0 ||
+	   i64(header_size) > file_size - i64(header_offset) {
 		return false
 	}
 
-	json_start := 8
-	json_end := json_start + int(header_size)
-	json_data := file_data[json_start:json_end]
+	json_data := make([]byte, int(header_size))
+	defer delete(json_data)
+	if n, err := os.read_at(handle, json_data, i64(header_offset)); err != nil || n != len(json_data) {
+		return false
+	}
 
 	entries: []common.Asset_Entry
-	unmarshal_err := json.unmarshal(json_data, &entries)
-	if unmarshal_err != nil {
+	if json.unmarshal(json_data, &entries) != nil {
 		return false
+	}
+
+	if version == 1 {
+		for &entry in entries {
+			entry.raw_size = entry.size
+		}
 	}
 
 	assets = new(common.Asset_Archive)
 	assets.entries = entries
-	assets.path = asset_path
+	assets.path = strings.clone(asset_path)
+	assets.version = version
+	assets.payload_offset = header_offset + int(header_size)
 
 	asset_index = make(map[string]int, len(entries))
 	for entry, i in assets.entries {
@@ -77,25 +112,65 @@ load_asset :: proc(path: string) -> (data: []byte, ok: bool) {
 		return entry.cache, true
 	}
 
-	file_data, read_ok := os.read_entire_file_from_path(assets.path, context.allocator)
-	if read_ok != nil {
+	entry_data: []byte
+	if assets.version >= 2 {
+		entry_data, ok = read_entry(entry)
+	} else {
+		entry_data, ok = read_entry_legacy(entry)
+	}
+	if !ok {
+		return nil, false
+	}
+
+	entry.cache = entry_data
+	return entry_data, true
+}
+
+@(private = "file")
+read_entry :: proc(entry: ^common.Asset_Entry) -> (data: []byte, ok: bool) {
+	handle, open_err := os.open(assets.path)
+	if open_err != nil {
+		return nil, false
+	}
+	defer os.close(handle)
+
+	stored := make([]byte, entry.size)
+	n, read_err := os.read_at(handle, stored, i64(assets.payload_offset + entry.offset))
+	if read_err != nil || n != entry.size {
+		delete(stored)
+		return nil, false
+	}
+
+	if !entry.compressed {
+		return stored, true
+	}
+	defer delete(stored)
+
+	raw := make([]byte, entry.raw_size)
+	decompressed := lz4.decompress_safe(
+		raw_data(stored),
+		raw_data(raw),
+		i32(len(stored)),
+		i32(len(raw)),
+	)
+	if int(decompressed) != entry.raw_size {
+		delete(raw)
+		common.print_error("Corrupted asset in archive: %s", entry.path)
+		return nil, false
+	}
+
+	return raw, true
+}
+
+@(private = "file")
+read_entry_legacy :: proc(entry: ^common.Asset_Entry) -> (data: []byte, ok: bool) {
+	file_data, read_err := os.read_entire_file_from_path(assets.path, context.allocator)
+	if read_err != nil {
 		return nil, false
 	}
 	defer delete(file_data)
 
-	if len(file_data) < 8 {
-		return nil, false
-	}
-
-	header_size := (^u64)(raw_data(file_data))^
-
-	if header_size == 0 || int(header_size) > len(file_data) - 8 {
-		return nil, false
-	}
-
-	json_start := 8
-	json_end := json_start + int(header_size)
-	compressed_data := file_data[json_end:]
+	compressed_data := file_data[assets.payload_offset:]
 
 	total_uncompressed_size := 0
 	if len(assets.entries) > 0 {
@@ -105,7 +180,7 @@ load_asset :: proc(path: string) -> (data: []byte, ok: bool) {
 
 	decompressed_buffer := make([]byte, total_uncompressed_size)
 	defer delete(decompressed_buffer)
-	decompressed_size := lz4.decompress_safe(
+	lz4.decompress_safe(
 		raw_data(compressed_data),
 		raw_data(decompressed_buffer),
 		cast(i32)len(compressed_data),
@@ -115,8 +190,6 @@ load_asset :: proc(path: string) -> (data: []byte, ok: bool) {
 	decompressed_data := decompressed_buffer[entry.offset:entry.offset + entry.size]
 	entry_data := make([]byte, len(decompressed_data))
 	copy(entry_data, decompressed_data)
-
-	entry.cache = entry_data
 
 	return entry_data, true
 }
@@ -142,8 +215,13 @@ unload_assets :: proc() {
 	}
 }
 
+@(private = "file")
+is_archive_path :: proc(file_path: string, from_system: bool) -> bool {
+	return filesystem.is_bundle && !from_system && strings.has_prefix(file_path, "src://")
+}
+
 get_asset :: proc(file_path: string, from_system: bool = false) -> (data: []byte, ok: bool) {
-	if !filesystem.is_bundle || from_system || !strings.has_prefix(file_path, "src://") {
+	if !is_archive_path(file_path, from_system) {
 		if cached, hit := file_cache[file_path]; hit {
 			return cached, true
 		}
@@ -162,12 +240,34 @@ get_asset :: proc(file_path: string, from_system: bool = false) -> (data: []byte
 		return nil, false
 	}
 
-	clean_path := file_path
-	if strings.has_prefix(file_path, "src://") {
-		clean_path = file_path[6:]
+	return load_asset(file_path[len("src://"):])
+}
+
+release_asset :: proc(file_path: string, from_system: bool = false) {
+	if !is_archive_path(file_path, from_system) {
+		if file_path in file_cache {
+			key, data := delete_key(&file_cache, file_path)
+			delete(data)
+			delete(key)
+		}
+		return
 	}
 
-	return load_asset(clean_path)
+	if entry := get_entry(file_path[len("src://"):]); entry != nil && entry.cache != nil {
+		delete(entry.cache)
+		entry.cache = nil
+	}
+}
+
+get_image_size :: proc(file_path: string) -> (width: i32, height: i32, ok: bool) {
+	if !is_archive_path(file_path, false) {
+		return 0, 0, false
+	}
+	entry := get_entry(file_path[len("src://"):])
+	if entry == nil || entry.width <= 0 || entry.height <= 0 {
+		return 0, 0, false
+	}
+	return i32(entry.width), i32(entry.height), true
 }
 
 unload_file_cache :: proc() {

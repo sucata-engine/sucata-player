@@ -11,5 +11,3 @@ LuaFunction :: struct {
 	name:     cstring,
 	func_ptr: lua.CFunction,
 }
-
-LuaTable :: map[string]any

@@ -1,0 +1,130 @@
+package lua
+
+import "../common"
+import "../core"
+import "../filesystem"
+import "core:c"
+import "core:strings"
+import lua "../luajit"
+
+MANIFEST_PATH :: "src://manifest.lua"
+
+apply_manifest :: proc(L: ^lua.State) {
+	data, found := filesystem.get_asset(MANIFEST_PATH)
+	if !found || len(data) == 0 {
+		return
+	}
+	defer filesystem.release_asset(MANIFEST_PATH)
+
+	top := lua.gettop(L)
+	defer lua.settop(L, top)
+
+	if lua.L_loadbuffer(L, raw_data(data), c.size_t(len(data)), "@manifest.lua") != .OK {
+		report_lua_error(L, "Failed to load manifest.lua")
+		return
+	}
+
+	lua.newtable(L)
+	lua.setfenv(L, -2)
+
+	if lua.pcall(L, 0, 1, 0) != 0 {
+		report_lua_error(L, "Failed to run manifest.lua")
+		return
+	}
+
+	if !lua.istable(L, -1) {
+		common.print_warning("manifest.lua must return a table")
+		return
+	}
+	manifest := lua.gettop(L)
+
+	if icon, ok := manifest_string(L, manifest, "icon"); ok {
+		core.windowConfig.icon = icon
+	}
+
+	name, has_name := manifest_string(L, manifest, "name")
+	defer if has_name do delete(name)
+
+	lua.getfield(L, manifest, "window")
+	if !lua.istable(L, -1) {
+		if has_name {
+			core.set_window_title(name)
+		}
+		return
+	}
+	window := lua.gettop(L)
+
+	if title, ok := manifest_string(L, window, "title"); ok {
+		core.set_window_title(title)
+		delete(title)
+	} else if has_name {
+		core.set_window_title(name)
+	}
+
+	width, has_width := manifest_number(L, window, "width")
+	height, has_height := manifest_number(L, window, "height")
+	if has_width || has_height {
+		core.set_window_size(
+			has_width ? i32(width) : core.windowConfig.width,
+			has_height ? i32(height) : core.windowConfig.height,
+		)
+	}
+
+	if vsync, ok := manifest_flag(L, window, "vsync"); ok {
+		core.set_window_vsync(vsync)
+	}
+	if max_fps, ok := manifest_number(L, window, "max_fps"); ok {
+		core.set_window_max_fps(i32(max_fps))
+	}
+	if keep_aspect, ok := manifest_flag(L, window, "keep_aspect"); ok {
+		core.windowConfig.keep_aspect = keep_aspect
+	}
+	if fullscreen, ok := manifest_flag(L, window, "fullscreen"); ok {
+		core.windowConfig.fullscreen = fullscreen != 0
+	}
+	if high_dpi, ok := manifest_flag(L, window, "high_dpi"); ok {
+		core.windowConfig.high_dpi = high_dpi != 0
+	}
+	if mouse_visible, ok := manifest_flag(L, window, "mouse_visible"); ok {
+		core.windowConfig.visible_mouse = mouse_visible != 0
+	}
+	if mouse_lock, ok := manifest_flag(L, window, "mouse_lock"); ok {
+		core.windowConfig.lock_mouse = mouse_lock != 0
+	}
+	if debug_info, ok := manifest_flag(L, window, "show_debug_info"); ok {
+		core.windowConfig.draw_debug_info = debug_info != 0
+	}
+}
+
+@(private = "file")
+manifest_string :: proc(L: ^lua.State, idx: c.int, key: cstring) -> (string, bool) {
+	lua.getfield(L, idx, key)
+	defer lua.pop(L, 1)
+	if lua.type(L, -1) != .STRING {
+		return "", false
+	}
+	return strings.clone(string(lua.tostring(L, -1))), true
+}
+
+@(private = "file")
+manifest_number :: proc(L: ^lua.State, idx: c.int, key: cstring) -> (f64, bool) {
+	lua.getfield(L, idx, key)
+	defer lua.pop(L, 1)
+	if lua.type(L, -1) != .NUMBER {
+		return 0, false
+	}
+	return f64(lua.tonumber(L, -1)), true
+}
+
+@(private = "file")
+manifest_flag :: proc(L: ^lua.State, idx: c.int, key: cstring) -> (i32, bool) {
+	lua.getfield(L, idx, key)
+	defer lua.pop(L, 1)
+	#partial switch lua.type(L, -1) {
+	case .BOOLEAN:
+		return lua.toboolean(L, -1) ? 1 : 0, true
+	case .NUMBER:
+		return i32(lua.tonumber(L, -1)), true
+	}
+	return 0, false
+}

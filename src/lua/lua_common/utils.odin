@@ -5,19 +5,6 @@ import "core:fmt"
 import "core:strings"
 import lua "../../luajit"
 
-delete_lua_table :: proc(table: LuaTable) {
-	for key, value in table {
-		switch v in value {
-		case string:
-			delete(v)
-		case LuaTable:
-			delete_lua_table(v)
-		}
-		delete(key)
-	}
-	delete(table)
-}
-
 get_table_number :: proc(
 	L: ^lua.State,
 	table_index: c.int,
@@ -99,101 +86,6 @@ get_table_ref :: proc(L: ^lua.State, table_index: c.int, field: cstring) -> c.in
 	}
 
 	return result
-}
-
-lua_table_to_map :: proc(
-	L: ^lua.State,
-	table_index: c.int,
-	ignored_fields: []string = nil,
-) -> LuaTable {
-	index := table_index
-	result := make(LuaTable)
-
-	if index < 0 {
-		index = lua.gettop(L) + index + 1
-	}
-
-	lua.L_checktype(L, c.int(index), c.int(lua.Type.TABLE))
-
-	lua.pushnil(L)
-
-	for lua.next(L, c.int(index)) != 0 {
-		if lua.type(L, -2) == lua.TSTRING {
-			key := strings.clone_from_cstring(lua.tostring(L, -2))
-
-			should_ignore := false
-			if ignored_fields != nil {
-				for ignored_field in ignored_fields {
-					if key == ignored_field {
-						should_ignore = true
-						break
-					}
-				}
-			}
-
-			if !should_ignore {
-				value_type := lua.type(L, -1)
-				value: any
-
-				#partial switch value_type {
-				case lua.TSTRING:
-					value = strings.clone_from_cstring(lua.tostring(L, -1))
-				case lua.TNUMBER:
-					value = f64(lua.tonumber(L, -1))
-				case lua.TBOOLEAN:
-					value = cast(bool)lua.toboolean(L, -1)
-				case lua.TTABLE:
-					value = lua_table_to_map(L, -1, ignored_fields)
-				case lua.TFUNCTION:
-					value = c.int(lua.L_ref(L, lua.REGISTRYINDEX))
-				case:
-					value = nil
-				}
-				result[key] = value
-			}
-		}
-
-		lua.pop(L, 1)
-	}
-	return result
-}
-
-entity_IGNORED_FIELDS :: []string{"init", "draw", "update", "free"}
-
-create_lua_table :: proc(L: ^lua.State, data: LuaTable) -> i32 {
-	lua.newtable(L)
-
-	for key, value in data {
-		switch _ in value {
-		case b32:
-			lua.pushboolean(L, value.(b32))
-		case f32:
-			lua.pushnumber(L, lua.Number(value.(f32)))
-		case c.int:
-			if value.(c.int) > 0 {
-				ref := value.(c.int)
-				lua.rawgeti(L, lua.REGISTRYINDEX, c.int(ref))
-			} else {
-				lua.pushnumber(L, lua.Number(value.(c.int)))
-			}
-		case f64:
-			lua.pushnumber(L, lua.Number(value.(f64)))
-		case i64:
-			lua.pushnumber(L, lua.Number(value.(i64)))
-		case string:
-			str_cstring := strings.clone_to_cstring(value.(string))
-			defer delete(str_cstring)
-			lua.pushstring(L, str_cstring)
-		case LuaTable:
-			nested_table_ref := create_lua_table(L, value.(LuaTable))
-			lua.rawgeti(L, lua.REGISTRYINDEX, c.int(nested_table_ref))
-		}
-		key_cstring := strings.clone_to_cstring(key)
-		defer delete(key_cstring)
-		lua.setfield(L, -2, key_cstring)
-	}
-
-	return c.int(lua.L_ref(L, lua.REGISTRYINDEX))
 }
 
 push_lua_error_msg :: proc(L: ^lua.State, msg: string) {

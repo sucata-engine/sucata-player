@@ -1,7 +1,6 @@
 package graphics
 
 import "../filesystem"
-import "core:image"
 import "core:strings"
 import sg "shared:sokol/gfx"
 import stbi "vendor:stb/image"
@@ -60,6 +59,7 @@ load_image :: proc(_path: string) -> Image {
 
 	if asset_data, ok := filesystem.get_asset(file_path); ok && len(asset_data) > 0 {
 		pixels = stbi.load_from_memory(raw_data(asset_data), i32(len(asset_data)), &w, &h, nil, 4)
+		filesystem.release_asset(file_path)
 	}
 
 	if pixels == nil {
@@ -81,9 +81,13 @@ load_image :: proc(_path: string) -> Image {
 	path_cstr := strings.clone_to_cstring(file_path)
 	defer delete_cstring(path_cstr)
 	view := sg.make_view({texture = {image = image}, label = path_cstr})
+	logical_w, logical_h, has_logical := filesystem.get_image_size(file_path)
+	if !has_logical {
+		logical_w, logical_h = w, h
+	}
 	images_loaded[file_path] = Image {
-		width  = w,
-		height = h,
+		width  = logical_w,
+		height = logical_h,
 		view   = view,
 	}
 	images_used[file_path] = true

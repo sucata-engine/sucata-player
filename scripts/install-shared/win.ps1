@@ -17,7 +17,4 @@ Push-Location sokol
 & .\build_clibs_windows.cmd
 Pop-Location
 
-git clone https://github.com/laytan/odin-http.git
-Move-Item .\odin-http .\http
-Remove-Item -Recurse -Force -ErrorAction SilentlyContinue odin-http
 & "$PSScriptRoot\..\install-luajit\win.cmd"
