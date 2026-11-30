@@ -41,6 +41,7 @@ apply_manifest :: proc(L: ^lua.State) {
 	manifest := lua.gettop(L)
 
 	read_native_libs(L, manifest)
+	read_graphics(L, manifest)
 
 	if icon, ok := manifest_string(L, manifest, "icon"); ok {
 		core.windowConfig.icon = icon
@@ -97,6 +98,31 @@ apply_manifest :: proc(L: ^lua.State) {
 	}
 	if _, ok := manifest_flag(L, window, "show_debug_info"); ok {
 		common.print_warning("manifest.lua: window.show_debug_info was removed, press F1 in sucata run to open the DevTools")
+	}
+}
+
+@(private = "file")
+read_graphics :: proc(L: ^lua.State, manifest: c.int) {
+	lua.getfield(L, manifest, "graphics")
+	defer lua.pop(L, 1)
+	if !lua.istable(L, -1) {
+		return
+	}
+	graphics_table := lua.gettop(L)
+
+	if value, ok := manifest_number(L, graphics_table, "image_pool_size"); ok {
+		if value >= 1 {
+			core.graphicsConfig.image_pool_size = i32(value)
+		} else {
+			common.print_warning("manifest.lua: graphics.image_pool_size must be at least 1, using %d", core.DEFAULT_IMAGE_POOL_SIZE)
+		}
+	}
+	if value, ok := manifest_number(L, graphics_table, "view_pool_size"); ok {
+		if value >= 1 {
+			core.graphicsConfig.view_pool_size = i32(value)
+		} else {
+			common.print_warning("manifest.lua: graphics.view_pool_size must be at least 1, using %d", core.DEFAULT_VIEW_POOL_SIZE)
+		}
 	}
 }
 

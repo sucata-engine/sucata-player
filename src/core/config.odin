@@ -19,6 +19,19 @@ windowConfig := common.WindowConfig {
 	high_dpi        = true,
 }
 
+Graphics_Config :: struct {
+	image_pool_size: i32,
+	view_pool_size:  i32,
+}
+
+DEFAULT_IMAGE_POOL_SIZE :: 1024
+DEFAULT_VIEW_POOL_SIZE :: 2048
+
+graphicsConfig := Graphics_Config {
+	image_pool_size = DEFAULT_IMAGE_POOL_SIZE,
+	view_pool_size  = DEFAULT_VIEW_POOL_SIZE,
+}
+
 set_mouse_lock :: proc(mouse_lock: b32) {
 	windowConfig.lock_mouse = bool(mouse_lock)
 
