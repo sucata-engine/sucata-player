@@ -19,13 +19,9 @@ READ_FILE_FUNCTION :: lua_common.LuaFunction {
 		file_path := strings.clone_from_cstring(lua.tostring(L, 1))
 		defer delete(file_path)
 
-		content, ok := filesystem.read_file_as_string(file_path)
-		defer delete(content)
-
+		data, ok := filesystem.read_file(file_path)
 		if ok {
-			cstring_content := strings.clone_to_cstring(content)
-			defer delete(cstring_content)
-			lua.pushstring(L, cstring_content)
+			lua.pushlstring(L, cstring(raw_data(data)), c.size_t(len(data)))
 		} else {
 			lua.pushnil(L)
 		}
