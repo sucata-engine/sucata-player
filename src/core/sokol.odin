@@ -95,6 +95,8 @@ init_callback :: proc "c" () {
 	sg.setup(
 		{
 			environment = sglue.environment(),
+			image_pool_size = 1024,
+			view_pool_size = 2048,
 			allocator = sg.Allocator(shelpers.allocator(&DEFAULT_CONTEXT)),
 			logger = sg.Logger(shelpers.logger(&DEFAULT_CONTEXT)),
 		},
