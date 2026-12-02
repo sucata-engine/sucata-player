@@ -16,6 +16,9 @@ main :: proc() {
 
 	build_hash, is_build := build.get_build()
 	defer delete(build_hash)
+	if !is_build && len(os.args) < 2 && build.has_assets_next_to_executable() {
+		is_build = true
+	}
 	core.is_build_mode = is_build
 
 	if core.is_build_mode {

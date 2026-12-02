@@ -102,7 +102,7 @@ init_callback :: proc "c" () {
 		},
 	)
 	graphics.set_game_dimensions(windowConfig.width, windowConfig.height)
-	render_width, render_height := scaled_render_size(windowConfig.width, windowConfig.height)
+	render_width, render_height := present_render_size()
 	graphics.init_graphics(render_width, render_height)
 	common.print_info("Sokol initialized with %s", sg.query_backend())
 
@@ -292,13 +292,32 @@ event_callback :: proc "c" (event: ^sapp.Event) {
 handle_window_resize :: proc(width, height: i32) {
 	if windowConfig.keep_aspect > 0 {
 		graphics.set_game_dimensions(windowConfig.width, windowConfig.height)
-		render_width, render_height := scaled_render_size(windowConfig.width, windowConfig.height)
+		render_width, render_height := present_render_size()
 		graphics.resize_postfx(render_width, render_height)
 	} else {
 		graphics.set_game_dimensions(width, height)
 		render_width, render_height := scaled_render_size(width, height)
 		graphics.resize_postfx(render_width, render_height)
 	}
+}
+
+present_render_size :: proc() -> (i32, i32) {
+	if windowConfig.keep_aspect > 0 && sapp.isvalid() {
+		screen_width := sapp.width()
+		screen_height := sapp.height()
+		if screen_width > 0 && screen_height > 0 {
+			w, h: i32
+			if windowConfig.keep_aspect == 2 {
+				_, _, w, h = get_game_screen_crop(screen_width, screen_height)
+			} else {
+				_, _, w, h = get_game_screen(screen_width, screen_height)
+			}
+			if w > 0 && h > 0 {
+				return w, h
+			}
+		}
+	}
+	return scaled_render_size(windowConfig.width, windowConfig.height)
 }
 
 scaled_render_size :: proc(width, height: i32) -> (i32, i32) {

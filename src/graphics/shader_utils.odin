@@ -97,12 +97,14 @@ get_text_vertex_data :: proc(
 	font: ^Font,
 	has_custom_shader: bool,
 	custom_shader: CustomShader,
+	supersample: f32 = 1,
 ) {
-	lines := wrap_text(text, font, props.scale, props.max_width)
+	glyph_scale := [2]f32{props.scale[0] / supersample, props.scale[1] / supersample}
+	lines := wrap_text(text, font, glyph_scale, props.max_width)
 	defer delete(lines)
 
 	line_height := props.size * props.scale[1]
-	current_y := props.position[1] + (font.ascent / 2) * props.scale[1]
+	current_y := props.position[1] + (font.ascent / 2) * glyph_scale[1]
 
 	opacity := props.opacity.(f32) or_else props.color[3]
 	text_color := Vec4{props.color[0], props.color[1], props.color[2], opacity}
@@ -113,7 +115,7 @@ get_text_vertex_data :: proc(
 			continue
 		}
 
-		line_width := calculate_text_width(line, font, props.scale)
+		line_width := calculate_text_width(line, font, glyph_scale)
 		alignment_offset := calculate_alignment_offset(line_width, props.max_width, props.align)
 
 		cursor_pos := [2]f32{props.position[0] + alignment_offset, current_y}
@@ -139,14 +141,14 @@ get_text_vertex_data :: proc(
 			char_size := [2]f32{char_width, char_height}
 
 			char_pos := [2]f32 {
-				cursor_pos[0] + f32(baked_char.xoff),
-				cursor_pos[1] + f32(baked_char.yoff),
+				cursor_pos[0] + f32(baked_char.xoff) * glyph_scale[0],
+				cursor_pos[1] + f32(baked_char.yoff) * glyph_scale[1],
 			}
 
 			points := to_world_space_2d(
 				char_pos,
 				char_size,
-				props.scale,
+				glyph_scale,
 				props.origin,
 				props.rotation,
 			)
@@ -199,7 +201,7 @@ get_text_vertex_data :: proc(
 				}
 			}
 
-			cursor_pos[0] += f32(baked_char.xadvance) * props.scale[0]
+			cursor_pos[0] += f32(baked_char.xadvance) * glyph_scale[0]
 		}
 		current_y += line_height
 	}

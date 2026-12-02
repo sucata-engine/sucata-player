@@ -3,6 +3,7 @@ package graphics
 import "../common"
 import shader_text "../shaders/text"
 import "core:c"
+import "core:math"
 import "core:unicode/utf8"
 import sg "shared:sokol/gfx"
 
@@ -79,9 +80,19 @@ shutdown_text_buffers :: proc() {
 	}
 }
 
+text_supersample :: proc() -> f32 {
+	if game_height <= 0 || offscreen.height <= 0 {
+		return 1
+	}
+	ratio := f32(offscreen.height) / f32(game_height)
+	ratio = clamp(ratio, 1, 4)
+	return math.round(ratio * 4) / 4
+}
+
 queue_text :: proc(props: common.TextObjectProps) {
 	init_text_indices()
-	font := load_font(props.font, props.size)
+	supersample := text_supersample()
+	font := load_font(props.font, props.size * supersample)
 
 	if font == nil {
 		return
@@ -92,7 +103,7 @@ queue_text :: proc(props: common.TextObjectProps) {
 	custom_shader, has_custom_shader := custom_shaders[props.shader]
 
 	clear(&vertex_scratch)
-	get_text_vertex_data(&vertex_scratch, props, props.text, font, has_custom_shader, custom_shader)
+	get_text_vertex_data(&vertex_scratch, props, props.text, font, has_custom_shader, custom_shader, supersample)
 
 	if len(vertex_scratch) == 0 {
 		return

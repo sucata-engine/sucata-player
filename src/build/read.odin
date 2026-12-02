@@ -41,3 +41,11 @@ get_build :: proc(allocator := context.allocator) -> (hash: string, ok: bool) {
 
 	return hash_value, true
 }
+
+has_assets_next_to_executable :: proc() -> bool {
+	exe_path, _ := filepath.abs(os.args[0], context.allocator)
+	defer delete(exe_path)
+	assets_path, _ := filepath.join({filepath.dir(exe_path), DEFAULT_ASSETS_PATH}, context.allocator)
+	defer delete(assets_path)
+	return os.is_file(assets_path)
+}

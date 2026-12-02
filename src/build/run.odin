@@ -15,16 +15,18 @@ run :: proc(assets_hash: string) {
 	dir_path := filepath.dir(file_path)
 	assets_path, _ := filepath.join({dir_path, DEFAULT_ASSETS_PATH}, context.allocator)
 
-	actual_assets_hash := get_assets_hash(assets_path)
-	defer delete(actual_assets_hash)
+	if assets_hash != "" {
+		actual_assets_hash := get_assets_hash(assets_path)
+		defer delete(actual_assets_hash)
 
-	if !strings.equal_fold(assets_hash, actual_assets_hash) {
-		fmt.panicf(
-			"Build assets hash mismatch! Expected: ",
-			assets_hash,
-			" Got: ",
-			actual_assets_hash,
-		)
+		if !strings.equal_fold(assets_hash, actual_assets_hash) {
+			fmt.panicf(
+				"Build assets hash mismatch! Expected: ",
+				assets_hash,
+				" Got: ",
+				actual_assets_hash,
+			)
+		}
 	}
 
 	filesystem.init_build_paths(assets_path)
