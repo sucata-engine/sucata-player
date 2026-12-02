@@ -178,6 +178,45 @@ gamepad_get_name :: proc(slot: int) -> string {
 	return gamepads[slot].name
 }
 
+Gamepad_Rumble :: enum {
+	Motors,
+	Triggers,
+}
+
+gamepad_can_rumble :: proc(slot: int, kind: Gamepad_Rumble) -> bool {
+	if slot < 0 || slot >= MAX_GAMEPADS || !gamepads[slot].connected || gamepads[slot].gamepad == nil {
+		return false
+	}
+	props := sdl3.GetGamepadProperties(gamepads[slot].gamepad)
+	if props == 0 {
+		return false
+	}
+	switch kind {
+	case .Motors:
+		return sdl3.GetBooleanProperty(props, sdl3.PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false)
+	case .Triggers:
+		return sdl3.GetBooleanProperty(props, sdl3.PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false)
+	}
+	return false
+}
+
+gamepad_rumble :: proc(slot: int, kind: Gamepad_Rumble, a, b: f32, duration_ms: u32) -> bool {
+	if slot < 0 || slot >= MAX_GAMEPADS || !gamepads[slot].connected || gamepads[slot].gamepad == nil {
+		return false
+	}
+	to_u16 :: proc(v: f32) -> u16 {
+		return u16(clamp(v, 0, 1) * 65535)
+	}
+	pad := gamepads[slot].gamepad
+	switch kind {
+	case .Motors:
+		return sdl3.RumbleGamepad(pad, to_u16(a), to_u16(b), duration_ms)
+	case .Triggers:
+		return sdl3.RumbleGamepadTriggers(pad, to_u16(a), to_u16(b), duration_ms)
+	}
+	return false
+}
+
 Gamepad_Button_Name :: struct {
 	name:   string,
 	button: sdl3.GamepadButton,
@@ -191,8 +230,8 @@ Gamepad_Axis_Name :: struct {
 GAMEPAD_BUTTON_NAMES := [?]Gamepad_Button_Name {
 	{"a", .SOUTH},
 	{"b", .EAST},
-	{"x", .NORTH},
-	{"y", .WEST},
+	{"x", .WEST},
+	{"y", .NORTH},
 	{"back", .BACK},
 	{"guide", .GUIDE},
 	{"start", .START},

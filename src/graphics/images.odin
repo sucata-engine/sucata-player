@@ -73,14 +73,31 @@ load_image :: proc(_path: string) -> Image {
 		return images_loaded[DEFAULT_IMAGE_KEY]
 	}
 
-	image := sg.make_image(
-		{
-			width = w,
-			height = h,
-			pixel_format = .RGBA8,
-			data = {ptr = pixels, size = uint(w * h * 4)},
-		},
-	)
+	gpu_bytes := int(w) * int(h) * 4
+	image: sg.Image
+	if texture_filter_linear && texture_mipmaps {
+		chain, levels := build_mip_chain(pixels, w, h)
+		image = sg.make_image(
+			{
+				width = w,
+				height = h,
+				num_mipmaps = levels,
+				pixel_format = .RGBA8,
+				data = {ptr = raw_data(chain), size = uint(len(chain))},
+			},
+		)
+		gpu_bytes = len(chain)
+		delete(chain)
+	} else {
+		image = sg.make_image(
+			{
+				width = w,
+				height = h,
+				pixel_format = .RGBA8,
+				data = {ptr = pixels, size = uint(w * h * 4)},
+			},
+		)
+	}
 
 	stbi.image_free(pixels)
 
@@ -95,7 +112,7 @@ load_image :: proc(_path: string) -> Image {
 		width     = logical_w,
 		height    = logical_h,
 		view      = view,
-		gpu_bytes = int(w) * int(h) * 4,
+		gpu_bytes = gpu_bytes,
 		last_used = time.tick_now(),
 	}
 	return images_loaded[file_path]

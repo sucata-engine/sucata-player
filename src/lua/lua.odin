@@ -376,6 +376,12 @@ create_runtime_data :: proc(L: ^lua.State) {
 	lua.pushcfunction(L, runtime_gamepad_name)
 	lua.setfield(L, -2, "_gamepad_name")
 
+	lua.pushcfunction(L, runtime_gamepad_rumble)
+	lua.setfield(L, -2, "_gamepad_rumble")
+
+	lua.pushcfunction(L, runtime_gamepad_can_rumble)
+	lua.setfield(L, -2, "_gamepad_can_rumble")
+
 	lua.pushboolean(L, b32(!core.is_build_mode))
 	lua.setfield(L, -2, "debug")
 
@@ -431,6 +437,26 @@ runtime_gamepad_name :: proc "c" (L: ^lua.State) -> c.int {
 	if !lua_common.validate_number(L, 1, "get_info") do return 0
 	name := core.gamepad_get_name(int(lua.tonumber(L, 1)))
 	lua.pushlstring(L, cstring(raw_data(name)), c.size_t(len(name)))
+	return 1
+}
+
+runtime_gamepad_rumble :: proc "c" (L: ^lua.State) -> c.int {
+	context = core.DEFAULT_CONTEXT
+	slot := int(lua.tonumber(L, 1))
+	kind: core.Gamepad_Rumble = lua.toboolean(L, 2) ? .Triggers : .Motors
+	a := f32(lua.tonumber(L, 3))
+	b := f32(lua.tonumber(L, 4))
+	ms := max(lua.tonumber(L, 5), 0)
+	duration := ms >= 4294967295 ? u32(4294967295) : u32(ms)
+	lua.pushboolean(L, b32(core.gamepad_rumble(slot, kind, a, b, duration)))
+	return 1
+}
+
+runtime_gamepad_can_rumble :: proc "c" (L: ^lua.State) -> c.int {
+	context = core.DEFAULT_CONTEXT
+	slot := int(lua.tonumber(L, 1))
+	kind: core.Gamepad_Rumble = lua.toboolean(L, 2) ? .Triggers : .Motors
+	lua.pushboolean(L, b32(core.gamepad_can_rumble(slot, kind)))
 	return 1
 }
 

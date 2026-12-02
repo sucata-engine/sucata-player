@@ -3,6 +3,7 @@ package lua
 import "../common"
 import "../core"
 import "../filesystem"
+import "../graphics"
 import "core:c"
 import "core:fmt"
 import "core:path/filepath"
@@ -116,6 +117,20 @@ read_graphics :: proc(L: ^lua.State, manifest: c.int) {
 		} else {
 			common.print_warning("manifest.lua: graphics.image_pool_size must be at least 1, using %d", core.DEFAULT_IMAGE_POOL_SIZE)
 		}
+	}
+	if filter, ok := manifest_string(L, graphics_table, "filter"); ok {
+		switch filter {
+		case "linear":
+			graphics.texture_filter_linear = true
+		case "nearest":
+			graphics.texture_filter_linear = false
+		case:
+			common.print_warning("manifest.lua: graphics.filter must be \"linear\" or \"nearest\", got \"%s\"", filter)
+		}
+		delete(filter)
+	}
+	if mipmaps, ok := manifest_flag(L, graphics_table, "mipmaps"); ok {
+		graphics.texture_mipmaps = mipmaps != 0
 	}
 	if value, ok := manifest_number(L, graphics_table, "view_pool_size"); ok {
 		if value >= 1 {

@@ -58,8 +58,8 @@ init_text_indices :: proc() {
 
 	text_sampler = sg.make_sampler(
 		{
-			min_filter = .NEAREST,
-			mag_filter = .NEAREST,
+			min_filter = texture_filter(),
+			mag_filter = texture_filter(),
 			wrap_u = .CLAMP_TO_EDGE,
 			wrap_v = .CLAMP_TO_EDGE,
 		},
