@@ -117,6 +117,14 @@ FontKey :: struct {
 }
 
 loaded_fonts := map[FontKey]^Font{}
+failed_fonts := map[FontKey]bool{}
+
+FONT_ATLAS_SIZES := [?]i32{2048, 4096}
+
+@(private = "file")
+mark_font_failed :: proc(font_path: string, baked_size: f32) {
+	failed_fonts[FontKey{path = strings.clone(font_path), size = baked_size}] = true
+}
 
 load_font :: proc(file_path: string, font_size: f32) -> ^Font {
 	baked_size := max(f32(1), math.round(font_size))
@@ -129,6 +137,9 @@ load_font :: proc(file_path: string, font_size: f32) -> ^Font {
 
 	if font, exists := loaded_fonts[FontKey{path = font_path, size = baked_size}]; exists {
 		return font
+	}
+	if failed_fonts[FontKey{path = font_path, size = baked_size}] {
+		return nil
 	}
 
 	ttf_data: []byte
@@ -148,37 +159,47 @@ load_font :: proc(file_path: string, font_size: f32) -> ^Font {
 		} else {
 			common.print_error("Font '%s' not found", font_path)
 		}
+		mark_font_failed(font_path, baked_size)
 		return nil
 	}
 	defer delete(ttf_data)
 
 	font_info: stbt.fontinfo
 	if !stbt.InitFont(&font_info, raw_data(ttf_data), 0) {
+		mark_font_failed(font_path, baked_size)
 		return nil
 	}
-
-	bitmap_width: i32 = 2048
-	bitmap_height: i32 = 2048
-	bitmap := make([^]byte, bitmap_width * bitmap_height)
 
 	first_char: i32 = 32
 	char_count: i32 = 255 - first_char + 1
 	char_data := make([]stbt.bakedchar, char_count)
-	result := stbt.BakeFontBitmap(
-		raw_data(ttf_data),
-		0,
-		baked_size,
-		bitmap,
-		bitmap_width,
-		bitmap_height,
-		first_char,
-		char_count,
-		raw_data(char_data),
-	)
-
-	if result <= 0 {
+	bitmap: [^]byte
+	bitmap_width, bitmap_height: i32
+	for atlas_size in FONT_ATLAS_SIZES {
+		bitmap_width, bitmap_height = atlas_size, atlas_size
+		bitmap = make([^]byte, bitmap_width * bitmap_height)
+		result := stbt.BakeFontBitmap(
+			raw_data(ttf_data),
+			0,
+			baked_size,
+			bitmap,
+			bitmap_width,
+			bitmap_height,
+			first_char,
+			char_count,
+			raw_data(char_data),
+		)
+		if result > 0 {
+			break
+		}
 		free(bitmap)
+		bitmap = nil
+	}
+
+	if bitmap == nil {
 		delete(char_data)
+		common.print_warning("Font '%s' does not fit in an atlas at size %.0f", font_path, baked_size)
+		mark_font_failed(font_path, baked_size)
 		return nil
 	}
 
@@ -224,4 +245,9 @@ unload_fonts :: proc() {
 	}
 	delete(loaded_fonts)
 	loaded_fonts = {}
+	for font_key in failed_fonts {
+		delete(font_key.path)
+	}
+	delete(failed_fonts)
+	failed_fonts = {}
 }

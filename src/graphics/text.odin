@@ -89,10 +89,24 @@ text_supersample :: proc() -> f32 {
 	return math.round(ratio * 4) / 4
 }
 
+MAX_BAKED_FONT_SIZE :: f32(128)
+
+bake_size_for :: proc(target: f32) -> f32 {
+	if target <= 1 {
+		return 1
+	}
+	snapped := math.pow(f32(2), math.round(math.log2(target) * 4) / 4)
+	return max(f32(1), math.round(min(snapped, MAX_BAKED_FONT_SIZE)))
+}
+
 queue_text :: proc(props: common.TextObjectProps) {
 	init_text_indices()
-	supersample := text_supersample()
-	font := load_font(props.font, props.size * supersample)
+	if props.size <= 0 {
+		return
+	}
+	baked_size := bake_size_for(props.size * text_supersample())
+	supersample := baked_size / props.size
+	font := load_font(props.font, baked_size)
 
 	if font == nil {
 		return
