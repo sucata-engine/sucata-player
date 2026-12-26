@@ -38,6 +38,7 @@ shutdown_graphics :: proc() {
 	shutdown_text_buffers()
 	shutdown_postfx()
 	unload_fonts()
+	shutdown_targets()
 	destroy_images()
 	destroy_shaders()
 	delete(indices)

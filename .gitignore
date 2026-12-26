@@ -32,3 +32,9 @@ dev.sh
 release/*
 src/luajit/lib/
 lua51.dll
+src/enet/lib/
+!test/net/*/*.lua
+!test/graphic/*.lua
+.sucata/
+test/**/build/
+test/**/*

@@ -16,14 +16,25 @@ LOAD_TEXTURE_FUNCTION :: lua_common.LuaFunction {
 		}
 
 		image: u32 = 0
-		if lua.isstring(L, 1) {
+		color := [4]f32{1, 1, 1, 1}
+		atlas: common.AtlasProps
+		if lua.type(L, 1) == lua.Type.NUMBER {
+			source := core.get_sprite(u32(lua.tonumber(L, 1)))
+			image, color, atlas = source.image, source.color, source.atlas
+		} else if lua.isstring(L, 1) {
 			path := string(lua.tostring(L, 1))
 			if path != "" do image = core.register_texture(path)
 		}
 
 		sprite := core.Sprite {
 			image = image,
-			color = {number(L, 2, 1), number(L, 3, 1), number(L, 4, 1), number(L, 5, 1)},
+			color = {
+				number(L, 2, color[0]),
+				number(L, 3, color[1]),
+				number(L, 4, color[2]),
+				number(L, 5, color[3]),
+			},
+			atlas = atlas,
 		}
 
 		cell_w := number(L, 6, 0)

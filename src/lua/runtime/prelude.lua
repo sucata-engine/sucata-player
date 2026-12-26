@@ -245,8 +245,8 @@ graphic._rect_table = nil
 graphic._text_table = nil
 
 graphic.load_texture = function(path, r, g, b, a)
-  if type(path) ~= "string" then
-    error("load_texture: path must be a string", 2)
+  if type(path) ~= "string" and type(path) ~= "number" then
+    error("load_texture: path must be a string or a texture handle", 2)
   end
   return make_sprite(path, r, g, b, a)
 end
@@ -256,8 +256,8 @@ graphic.color = function(r, g, b, a)
 end
 
 graphic.load_atlas = function(path, cell_w, cell_h, spacing, margin, r, g, b, a)
-  if type(path) ~= "string" then
-    error("load_atlas: path must be a string", 2)
+  if type(path) ~= "string" and type(path) ~= "number" then
+    error("load_atlas: path must be a string or a texture handle", 2)
   end
   if type(cell_w) ~= "number" or cell_w <= 0 then
     error("load_atlas: cell width must be a positive number", 2)
@@ -492,7 +492,8 @@ end
 
 local PHASES = { "init", "tick", "draw", "late", "free" }
 local LAZY = { scene = "sucata.scene", events = "sucata.events", time = "sucata.time", math = "sucata.math",
-  input = "sucata.input", gamepad = "sucata.gamepad", devtools = "sucata.devtools" }
+  input = "sucata.input", gamepad = "sucata.gamepad", devtools = "sucata.devtools",
+  http = "sucata.http", net = "sucata.net" }
 local SHORT = {}
 for short, module in pairs(LAZY) do
   SHORT[module] = short

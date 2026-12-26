@@ -18,6 +18,10 @@ PostCommand :: union {
 post_commands := [dynamic]PostCommand{}
 
 add_post_command :: proc(data: PostCommand) {
+	if is_headless {
+		free_post_command(data)
+		return
+	}
 	if is_game_started {
 		process_post_command(data)
 		return
@@ -30,6 +34,22 @@ process_post_commands :: proc() {
 		process_post_command(command)
 	}
 	clear(&post_commands)
+}
+
+discard_post_commands :: proc() {
+	for command in post_commands {
+		free_post_command(command)
+	}
+	clear(&post_commands)
+}
+
+free_post_command :: proc(data: PostCommand) {
+	switch v in data {
+	case PostLoadShader:
+		delete(v.shader_path)
+	case PostPreloadTexture:
+		delete(v.texture_path)
+	}
 }
 
 process_post_command :: proc(data: PostCommand) {

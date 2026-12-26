@@ -20,6 +20,9 @@ is_build_mode: bool = false
 is_game_started: bool = false
 is_draw_step: bool = false
 
+current_blend: common.Blend_Mode
+current_target: u32
+
 renderQueue: [dynamic]common.GraphicObjectProps = {}
 
 RenderGroupKey :: struct {
@@ -28,6 +31,8 @@ RenderGroupKey :: struct {
 	shader:  u32,
 	fixed:   bool,
 	tiled:   bool,
+	blend:   common.Blend_Mode,
+	target:  u32,
 }
 render_group_index: map[RenderGroupKey]int = {}
 
@@ -76,19 +81,7 @@ cleanup_group_quads_pool :: proc() {
 	group_args_pool = {}
 }
 
-delete_shader_args :: proc(args: common.ShaderArgs) {
-	for key, value in args {
-		#partial switch v in value {
-		case string:
-			delete(v)
-		}
-		delete(key)
-	}
-	args := args
-	delete(args)
-}
-
-VERSION :: "2.1.4"
+VERSION :: "2.2.0"
 
 init_callback_ref: i32 = 0
 
@@ -100,12 +93,21 @@ set_init_callback :: proc(func_ref: i32) {
 }
 
 main :: proc() {
+	if is_headless {
+		run_headless()
+		return
+	}
 	init_sokol()
 }
 
 run_draw :: proc() {
-	graphics.invalidate_mvp_cache()
+	graphics.begin_target_frame()
+	current_blend = .Alpha
+	current_target = 0
 	run_phase(.Draw)
+	current_blend = .Alpha
+	current_target = 0
+	graphics.invalidate_mvp_cache()
 	order_render_queue()
 	draw_render_queue()
 	clear_render_queue()
@@ -121,6 +123,10 @@ cleanup_render_queue :: proc() {
 }
 
 quit :: proc() {
+	if is_headless {
+		headless_running = false
+		return
+	}
 	sapp.quit()
 }
 
@@ -128,6 +134,14 @@ add_to_render_queue :: proc(props: common.GraphicObjectProps) {
 	if !is_draw_step {
 		common.print_error("Trying to render outside draw() function")
 		return
+	}
+	props := props
+	if text, ok := &props.(common.TextObjectProps); ok {
+		text.blend = current_blend
+		text.target = current_target
+	}
+	if current_target != 0 {
+		graphics.capture_target_camera(current_target)
 	}
 	append(&renderQueue, props)
 }
@@ -177,9 +191,13 @@ add_quad_to_render_queue :: proc(
 	if !is_draw_step {
 		common.print_error("Trying to render outside draw() function")
 		if shader_args != nil {
-			delete_shader_args(shader_args)
+			common.delete_shader_args(shader_args)
 		}
 		return
+	}
+
+	if current_target != 0 {
+		graphics.capture_target_camera(current_target)
 	}
 
 	key := RenderGroupKey {
@@ -188,6 +206,8 @@ add_quad_to_render_queue :: proc(
 		shader  = shader,
 		fixed   = fixed,
 		tiled   = tiled,
+		blend   = current_blend,
+		target  = current_target,
 	}
 
 	index := last_group_index
@@ -203,6 +223,8 @@ add_quad_to_render_queue :: proc(
 					shader = shader,
 					fixed = fixed,
 					tiled = tiled,
+					blend = current_blend,
+					target = current_target,
 					quads = acquire_group_quads(),
 				},
 			)
@@ -232,7 +254,7 @@ clear_render_queue :: proc() {
 			if obj.args != nil {
 				for args in obj.args^ {
 					if args != nil {
-						delete_shader_args(args)
+						common.delete_shader_args(args)
 					}
 				}
 				release_group_args(obj.args)
@@ -242,7 +264,7 @@ clear_render_queue :: proc() {
 			}
 		case common.TextObjectProps:
 			if obj.shader_args != nil {
-				delete_shader_args(obj.shader_args)
+				common.delete_shader_args(obj.shader_args)
 			}
 		}
 	}
@@ -260,7 +282,7 @@ draw_render_queue :: proc() {
 			graphics.queue_quad_group(obj, texture_path(obj.texture))
 		}
 	}
-	graphics.flush_draw_commands()
+	graphics.flush_draw_commands(clear_color)
 }
 
 render_z_index :: proc(object: common.GraphicObjectProps) -> i32 {
@@ -273,8 +295,22 @@ render_z_index :: proc(object: common.GraphicObjectProps) -> i32 {
 	return 0
 }
 
+render_target_order :: proc(object: common.GraphicObjectProps) -> int {
+	switch v in object {
+	case common.TextObjectProps:
+		return graphics.target_order(v.target)
+	case common.GroupObjectProps:
+		return graphics.target_order(v.target)
+	}
+	return 0
+}
+
 order_render_queue :: proc() {
 	slice.stable_sort_by(renderQueue[:], proc(a, b: common.GraphicObjectProps) -> bool {
+		order_a, order_b := render_target_order(a), render_target_order(b)
+		if order_a != order_b {
+			return order_a < order_b
+		}
 		return render_z_index(a) < render_z_index(b)
 	})
 }

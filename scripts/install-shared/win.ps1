@@ -18,3 +18,4 @@ Push-Location sokol
 Pop-Location
 
 & "$PSScriptRoot\..\install-luajit\win.cmd"
+& "$PSScriptRoot\..\install-enet\win.cmd"

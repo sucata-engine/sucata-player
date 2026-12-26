@@ -233,6 +233,10 @@ texture_path :: #force_inline proc(handle: u32) -> string {
 	return textures[handle - 1]
 }
 
+sprite_image_path :: proc(handle: u32) -> string {
+	return texture_path(get_sprite(handle).image)
+}
+
 cleanup_textures :: proc() {
 	for path in textures {
 		delete(path)

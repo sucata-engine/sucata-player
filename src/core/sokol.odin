@@ -103,6 +103,7 @@ init_callback :: proc "c" () {
 	)
 	graphics.set_game_dimensions(windowConfig.width, windowConfig.height)
 	render_width, render_height := present_render_size()
+	graphics.resolve_texture_handle = sprite_image_path
 	graphics.init_graphics(render_width, render_height)
 	common.print_info("Sokol initialized with %s", sg.query_backend())
 
@@ -128,6 +129,7 @@ cleanup_callback :: proc "c" () {
 	shutdown_microui()
 
 	run_phase(.Free)
+	run_shutdown_hooks()
 	cleanup_phases()
 	cleanup_render_queue()
 	cleanup_group_quads_pool()
@@ -193,21 +195,6 @@ frame_callback :: proc "c" () {
 
 	elapsed_time += delta_time
 
-	pass_action := sg.Pass_Action{}
-	pass_action.colors[0] = {
-		load_action = .CLEAR,
-		clear_value = clear_color,
-	}
-	sg.begin_pass(
-		{
-			action = pass_action,
-			attachments = {
-				colors = {0 = graphics.offscreen.color_att_view},
-				depth_stencil = graphics.offscreen.depth_att_view,
-			},
-		},
-	)
-
 	is_draw_step = true
 	draw_start := st.now()
 	microui_begin_frame()
@@ -215,7 +202,6 @@ frame_callback :: proc "c" () {
 	microui_end_frame()
 	ffi_stats.draw_ms = st.ms(st.since(draw_start))
 	is_draw_step = false
-	sg.end_pass()
 
 	present_start := st.now()
 	graphics.preprocess_postfx(&graphics.offscreen)

@@ -108,6 +108,12 @@ local function draw_stats()
   label(string.format("draw calls %d", S.draw_calls))
   label(string.format("textures %d (%.1f MB)", S.textures, S.texture_bytes / (1024 * 1024)))
   label(string.format("lua %.0f KB", collectgarbage("count")))
+  local transport = package.loaded["sucata.transport"]
+  if type(transport) == "table" then
+    local net = transport.stats()
+    label(string.format("net %d requests   %d connections   %d servers", net.pending_requests, net.connections, net.servers))
+    label(string.format("net in %.1f KB   out %.1f KB", net.bytes_in / 1024, net.bytes_out / 1024))
+  end
 end
 
 local function draw_controls()

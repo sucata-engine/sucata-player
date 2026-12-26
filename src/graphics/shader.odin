@@ -9,14 +9,23 @@ import "core:strings"
 import sg "shared:sokol/gfx"
 
 CustomShader :: struct {
-	ib:              sg.Buffer,
+	using layout:    Shader_Layout,
 	shader:          sg.Shader,
-	pipeline:        sg.Pipeline,
-	attributes:      [16]ShaderAttribute,
+	pipelines:       Blend_Pipelines,
 	attributes_size: int,
-	views:           [32]ShaderView,
-	samplers:        [12]ShaderSampler,
+	uniform_sizes:   Uniform_Sizes,
+	uniform_total:   int,
+	per_draw_args:   bool,
 }
+
+Shader_Layout :: struct {
+	attributes: [16]ShaderAttribute,
+	views:      [32]ShaderView,
+	samplers:   [12]ShaderSampler,
+	blocks:     Uniform_Blocks,
+}
+
+MVP_UNIFORM :: "mvp"
 
 custom_shaders := map[u32]CustomShader{}
 
@@ -55,21 +64,29 @@ get_shader_vertex_size :: proc(attributes: [16]ShaderAttribute) -> int {
 	return size / 4
 }
 
-create_shader_from_schd :: proc(
-	schd_data: []byte,
-) -> (
-	sg.Shader,
-	[16]ShaderAttribute,
-	[32]ShaderView,
-	[12]ShaderSampler,
-	bool,
-) {
-	backend := sg.query_backend()
-	desc, attributes, views, samplers, ok := create_shader_desc_from_schd(backend, schd_data)
+create_shader_from_schd :: proc(schd_data: []byte) -> (sg.Shader, Shader_Layout, bool) {
+	desc, layout, ok := create_shader_desc_from_schd(sg.query_backend(), schd_data)
 	if !ok {
-		return {}, attributes, views, samplers, false
+		return {}, {}, false
 	}
-	return sg.make_shader(desc), attributes, views, samplers, true
+	return sg.make_shader(desc), layout, true
+}
+
+custom_pipeline :: proc(shader: ^CustomShader, state: Blend_State) -> sg.Pipeline {
+	if shader.pipelines[state].id == 0 {
+		shader.pipelines[state] = sg.make_pipeline(
+			{
+				shader = shader.shader,
+				layout = {
+					buffers = {0 = {stride = c.int(shader.attributes_size * 4)}},
+					attrs = get_shader_attributes_to_sokol_format(shader.attributes),
+				},
+				index_type = .UINT16,
+				colors = {0 = {blend = blend_desc(state)}},
+			},
+		)
+	}
+	return shader.pipelines[state]
 }
 
 SHADER_BUILD_DIR :: ".sucata/shaders/"
@@ -109,7 +126,7 @@ init_shader :: proc(shader_path: string) -> (u32, bool) {
 		return 0, false
 	}
 
-	shader, attributes, views, samplers, shader_ok := create_shader_from_schd(schd_data)
+	shader, layout, shader_ok := create_shader_from_schd(schd_data)
 	if !shader_ok {
 		common.print_warning(
 			"Shader %s has no program for the %v backend, build it again with sucata run or sucata build",
@@ -119,44 +136,26 @@ init_shader :: proc(shader_path: string) -> (u32, bool) {
 		return 0, false
 	}
 
-	pipeline := sg.make_pipeline(
-		{
-			shader = shader,
-			layout = {
-				buffers = {0 = {stride = c.int(get_shader_vertex_size(attributes) * 4)}},
-				attrs = get_shader_attributes_to_sokol_format(attributes),
-			},
-			index_type = .UINT16,
-			colors = {
-				0 = {
-					blend = {
-						enabled = true,
-						src_factor_rgb = .SRC_ALPHA,
-						dst_factor_rgb = .ONE_MINUS_SRC_ALPHA,
-						src_factor_alpha = .ONE,
-						dst_factor_alpha = .ONE_MINUS_SRC_ALPHA,
-						op_rgb = .ADD,
-						op_alpha = .ADD,
-					},
-				},
-			},
-		},
-	)
-
-	indices := []u16{0, 1, 2, 0, 2, 3}
-	ib := sg.make_buffer(
-		{usage = {index_buffer = true}, data = sg_range(indices)},
-	)
-
-	custom_shaders[shader_id] = CustomShader {
+	custom := CustomShader {
+		layout          = layout,
 		shader          = shader,
-		pipeline        = pipeline,
-		ib              = ib,
-		attributes      = attributes,
-		attributes_size = get_shader_vertex_size(attributes),
-		views           = views,
-		samplers        = samplers,
+		attributes_size = get_shader_vertex_size(layout.attributes),
 	}
+	for block, slot in layout.blocks {
+		custom.uniform_sizes[slot] = block.size
+		custom.uniform_total += block.size
+		for member in block.members {
+			if member.name != MVP_UNIFORM {
+				custom.per_draw_args = true
+			}
+		}
+	}
+	for view, slot in layout.views {
+		if view.used && slot > 0 {
+			custom.per_draw_args = true
+		}
+	}
+	custom_shaders[shader_id] = custom
 
 	return shader_id, true
 }
@@ -191,9 +190,15 @@ destroy_custom_shader :: proc(shader: CustomShader) {
 	for sampler in shader.samplers {
 		delete(sampler.name)
 	}
-	sg.destroy_pipeline(shader.pipeline)
+	for block in shader.blocks {
+		for member in block.members {
+			delete(member.name)
+		}
+		delete(block.members)
+	}
+	shader := shader
+	destroy_pipelines(&shader.pipelines)
 	sg.destroy_shader(shader.shader)
-	sg.destroy_buffer(shader.ib)
 }
 
 reload_shader :: proc(shader_path: string) -> bool {

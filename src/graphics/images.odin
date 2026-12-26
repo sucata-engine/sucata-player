@@ -24,6 +24,7 @@ Image :: struct {
 	hot:       bool,
 	gpu_bytes: int,
 	last_used: time.Tick,
+	target:    u32,
 }
 
 images_loaded: map[string]Image = map[string]Image{}
@@ -57,6 +58,10 @@ load_image :: proc(_path: string) -> Image {
 			value.hot = true
 		}
 		return value^
+	}
+
+	if is_target_path(_path) {
+		return load_target_image(_path)
 	}
 
 	file_path := strings.clone(_path)

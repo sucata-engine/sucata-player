@@ -4,14 +4,14 @@ import "../common"
 import shader_text "../shaders/text"
 import "core:c"
 import "core:math"
-import "core:unicode/utf8"
 import sg "shared:sokol/gfx"
 
 text_ib: sg.Buffer
 text_stream: Vertex_Stream
 text_shader: sg.Shader
+text_premultiplied_shader: sg.Shader
 text_buffers_inited: bool
-text_pipeline: sg.Pipeline
+text_pipelines: [2]Blend_Pipelines
 text_sampler: sg.Sampler
 
 TEXT_STREAM_CAPACITY :: MAX_QUADS * 4
@@ -21,37 +21,7 @@ init_text_indices :: proc() {
 		return
 	}
 	text_shader = shader_text.load_text_shader()
-	text_pipeline = sg.make_pipeline(
-		{
-			shader = text_shader,
-			layout = {
-				buffers = {0 = {stride = c.int(size_of(Vertex_Data))}},
-				attrs = {
-					shader_text.ATTR_text_position = {
-						format = .FLOAT2,
-						buffer_index = 0,
-						offset = 0,
-					},
-					shader_text.ATTR_text_color = {format = .FLOAT4, buffer_index = 0, offset = 8},
-					shader_text.ATTR_text_uv = {format = .FLOAT2, buffer_index = 0, offset = 24},
-				},
-			},
-			index_type = .UINT16,
-			colors = {
-				0 = {
-					blend = {
-						enabled = true,
-						src_factor_rgb = .SRC_ALPHA,
-						dst_factor_rgb = .ONE_MINUS_SRC_ALPHA,
-						src_factor_alpha = .ONE,
-						dst_factor_alpha = .ONE_MINUS_SRC_ALPHA,
-						op_rgb = .ADD,
-						op_alpha = .ADD,
-					},
-				},
-			},
-		},
-	)
+	text_premultiplied_shader = shader_text.load_text_premultiplied_shader()
 	text_ib = sg.make_buffer(
 		{usage = {index_buffer = true}, data = sg_range(indices)},
 	)
@@ -73,11 +43,25 @@ shutdown_text_buffers :: proc() {
 	if text_buffers_inited {
 		sg.destroy_buffer(text_ib)
 		destroy_vertex_stream(&text_stream)
-		sg.destroy_pipeline(text_pipeline)
+		destroy_pipelines(&text_pipelines[0])
+		destroy_pipelines(&text_pipelines[1])
 		sg.destroy_sampler(text_sampler)
 		sg.destroy_shader(text_shader)
+		sg.destroy_shader(text_premultiplied_shader)
 		text_buffers_inited = false
 	}
+}
+
+text_pipeline :: proc(blend: Resolved_Blend) -> sg.Pipeline {
+	variant := blend.premultiply_shader ? 1 : 0
+	pipeline := &text_pipelines[variant][blend.state]
+	if pipeline.id == 0 {
+		pipeline^ = make_vertex_data_pipeline(
+			blend.premultiply_shader ? text_premultiplied_shader : text_shader,
+			blend.state,
+		)
+	}
+	return pipeline^
 }
 
 text_supersample :: proc() -> f32 {
@@ -112,12 +96,18 @@ queue_text :: proc(props: common.TextObjectProps) {
 		return
 	}
 
+	queue_target = props.target
 	mvp := get_mvp(props.fixed)
+	mode := props.blend == .Premultiplied ? common.Blend_Mode.Alpha : props.blend
+	blend := resolve_blend(mode, false)
 
-	custom_shader, has_custom_shader := custom_shaders[props.shader]
+	custom_shader, has_custom_shader := &custom_shaders[props.shader]
+	if !has_custom_shader {
+		custom_shader = nil
+	}
 
 	clear(&vertex_scratch)
-	get_text_vertex_data(&vertex_scratch, props, props.text, font, has_custom_shader, custom_shader, supersample)
+	get_text_vertex_data(&vertex_scratch, props, props.text, font, custom_shader, supersample)
 
 	if len(vertex_scratch) == 0 {
 		return
@@ -129,19 +119,25 @@ queue_text :: proc(props: common.TextObjectProps) {
 		return
 	}
 
-	vertex_offset := stream_push(&text_stream, vertex_scratch[:])
-
-	append(
-		&draw_commands,
-		Draw_Command {
-			pipeline = has_custom_shader ? custom_shader.pipeline : text_pipeline,
-			mvp = mvp,
-			stream = &text_stream,
-			vertex_offset = vertex_offset,
-			index_buffer = text_ib,
-			views = get_views_data(font.image),
-			samplers = {0 = text_sampler},
-			index_count = min(quad_count, MAX_QUADS) * 6,
-		},
-	)
+	command := Draw_Command {
+		target        = props.target,
+		stream        = &text_stream,
+		vertex_offset = stream_push(&text_stream, vertex_scratch[:]),
+		index_buffer  = text_ib,
+		index_count   = min(quad_count, MAX_QUADS) * 6,
+	}
+	if has_custom_shader {
+		command.pipeline = custom_pipeline(custom_shader, blend.state)
+		command.views = custom_views(font.image, custom_shader, props.shader_args)
+		command.samplers = custom_samplers(custom_shader, text_sampler)
+		command.uniform_sizes = custom_shader.uniform_sizes
+		command.uniform_offset = push_uniforms(&uniform_data, custom_shader, mvp, props.shader_args)
+	} else {
+		command.pipeline = text_pipeline(blend)
+		command.views = get_views_data(font.image)
+		command.samplers = {0 = text_sampler}
+		command.uniform_sizes = MVP_UNIFORM_SIZES
+		command.uniform_offset = push_mvp(mvp)
+	}
+	append(&draw_commands, command)
 }

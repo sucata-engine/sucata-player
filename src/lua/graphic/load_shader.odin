@@ -21,6 +21,12 @@ LOAD_SHADER_FUNCTION :: lua_common.LuaFunction {
 
 		shader_id := graphics.shader_name_to_32(shader_path)
 
+		if core.is_headless {
+			delete(shader_path)
+			lua.pushnumber(L, lua.Number(shader_id))
+			return 1
+		}
+
 		if !core.is_game_started {
 			core.add_post_command(core.PostLoadShader{shader_path = shader_path})
 			lua.pushnumber(L, lua.Number(shader_id))

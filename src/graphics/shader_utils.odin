@@ -30,10 +30,14 @@ quad_points :: #force_inline proc(object: common.QuadProp) -> [4][2]f32 {
 	return to_world_space_2d(object.position, object.size, object.scale, object.origin, object.rotation)
 }
 
-write_quad_vertices :: #force_inline proc(dst: []f32, object: common.QuadProp, image: Image, tiled: bool) {
+premultiplied :: #force_inline proc(color: [4]f32) -> [4]f32 {
+	return {color[0] * color[3], color[1] * color[3], color[2] * color[3], color[3]}
+}
+
+write_quad_vertices :: #force_inline proc(dst: []f32, object: common.QuadProp, image: Image, tiled: bool, premultiply: bool) {
 	points := quad_points(object)
 	uv := quad_uv(object, image, tiled)
-	color := object.color
+	color := premultiply ? premultiplied(object.color) : object.color
 	for i in 0 ..< 4 {
 		v := dst[i * 8:]
 		v[0] = points[i][0]
@@ -53,11 +57,12 @@ append_custom_quad_vertices :: proc(
 	shader_args: common.ShaderArgs,
 	image: Image,
 	tiled: bool,
-	custom_shader: CustomShader,
+	custom_shader: ^CustomShader,
+	premultiply: bool,
 ) {
 	points := quad_points(object)
 	uv_pos := quad_uv(object, image, tiled)
-	quad_color := Vec4{object.color[0], object.color[1], object.color[2], object.color[3]}
+	quad_color := premultiply ? premultiplied(object.color) : object.color
 	shader_params := custom_shader.attributes
 	for i in 0 ..< 4 {
 		for attr in shader_params {
@@ -70,21 +75,7 @@ append_custom_quad_vertices :: proc(
 			case .UV:
 				append(dst, ..uv_pos[i][:])
 			case .Custom:
-				if value, ok := shader_args[attr.name]; ok {
-					#partial switch v in value {
-					case f32:
-						append(dst, v)
-					case [2]f32:
-						v2 := v
-						append(dst, ..v2[:])
-					case [3]f32:
-						v3 := v
-						append(dst, ..v3[:])
-					case [4]f32:
-						v4 := v
-						append(dst, ..v4[:])
-					}
-				}
+				append_attribute(dst, attr, shader_args)
 			}
 		}
 	}
@@ -95,8 +86,7 @@ get_text_vertex_data :: proc(
 	props: common.TextObjectProps,
 	text: string,
 	font: ^Font,
-	has_custom_shader: bool,
-	custom_shader: CustomShader,
+	custom_shader: ^CustomShader,
 	supersample: f32 = 1,
 ) {
 	glyph_scale := [2]f32{props.scale[0] / supersample, props.scale[1] / supersample}
@@ -165,7 +155,7 @@ get_text_vertex_data :: proc(
 			)
 
 			for j in 0 ..< 4 {
-				if has_custom_shader {
+				if custom_shader != nil {
 					shader_params := custom_shader.attributes
 					for attr in shader_params {
 						if attr.size == 0 do break
@@ -177,21 +167,7 @@ get_text_vertex_data :: proc(
 						case .UV:
 							append(dst, ..uv_pos[j][:])
 						case .Custom:
-							if value, ok := props.shader_args[attr.name]; ok {
-								#partial switch v in value {
-								case f32:
-									append(dst, v)
-								case [2]f32:
-									v2 := v
-									append(dst, ..v2[:])
-								case [3]f32:
-									v3 := v
-									append(dst, ..v3[:])
-								case [4]f32:
-									v4 := v
-									append(dst, ..v4[:])
-								}
-							}
+							append_attribute(dst, attr, props.shader_args)
 						}
 					}
 				} else {
@@ -215,7 +191,7 @@ post_processing_position := [4][2]f32 {
 }
 
 get_post_processing_vertex_data :: proc(
-	custom_shader: CustomShader,
+	custom_shader: ^CustomShader,
 	shader_args: common.ShaderArgs,
 ) -> [dynamic]f32 {
 	flip_y := !sg.query_features().origin_top_left
@@ -226,30 +202,13 @@ get_post_processing_vertex_data :: proc(
 	vertex_data: [dynamic]f32
 	for i in 0 ..< 4 {
 		for attr in custom_shader.attributes {
+			if attr.size == 0 do break
 			if strings.equal_fold(attr.name, "position") {
 				append(&vertex_data, ..post_processing_position[i][:])
 			} else if strings.equal_fold(attr.name, "uv") {
 				append(&vertex_data, ..uv[i][:])
 			} else {
-				if value, ok := shader_args[attr.name]; ok {
-					#partial switch v in value {
-					case f32:
-						append(&vertex_data, v)
-						break
-					case [2]f32:
-						v2 := v
-						append(&vertex_data, ..v2[:])
-						break
-					case [3]f32:
-						v3 := v
-						append(&vertex_data, ..v3[:])
-						break
-					case [4]f32:
-						v4 := v
-						append(&vertex_data, ..v4[:])
-						break
-					}
-				}
+				append_attribute(&vertex_data, attr, shader_args)
 			}
 		}
 	}
@@ -258,31 +217,6 @@ get_post_processing_vertex_data :: proc(
 
 get_views_data :: proc(image: sg.View) -> [32]sg.View {
 	return {0 = image}
-}
-
-get_views_data_with_custom_shader :: proc(
-	image: sg.View,
-	custom_shader: CustomShader,
-	custom_args: common.ShaderArgs,
-) -> [32]sg.View {
-	views := [32]sg.View{}
-
-	for view, i in custom_shader.views {
-		if strings.equal_fold(view.name, "screen_texture") {
-			views[i] = image
-		} else {
-			if value, ok := custom_args[view.name]; ok {
-				#partial switch v in value {
-				case string:
-					image := load_image(v)
-					views[i] = image.view
-					break
-				}
-			}
-		}
-	}
-
-	return views
 }
 
 get_samplers_data :: proc(tiled: bool) -> [12]sg.Sampler {

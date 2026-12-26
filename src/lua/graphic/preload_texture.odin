@@ -15,6 +15,8 @@ PRELOAD_TEXTURE_FUNCTION :: lua_common.LuaFunction {
 		if !lua_common.validate_arg_count(L, 1, "preload_texture") do return 0
 		if !lua_common.validate_string(L, 1, "preload_texture") do return 0
 
+		if core.is_headless do return 0
+
 		texture_path := strings.clone_from_cstring(lua.tostring(L, 1))
 
 		if !core.is_game_started {

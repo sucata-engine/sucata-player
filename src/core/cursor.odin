@@ -132,9 +132,11 @@ mouse_cursor_to_string :: proc(c: sapp.Mouse_Cursor) -> string {
 
 
 set_cursor :: proc(cursor: string) {
+	if !sapp.isvalid() do return
 	sapp.set_mouse_cursor(string_to_mouse_cursor(cursor))
 }
 
 get_cursor :: proc() -> string {
+	if !sapp.isvalid() do return "default"
 	return mouse_cursor_to_string(sapp.get_mouse_cursor())
 }

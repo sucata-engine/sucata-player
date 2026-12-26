@@ -5,3 +5,7 @@ import sg "shared:sokol/gfx"
 load_text_shader :: proc() -> sg.Shader {
 	return sg.make_shader(text_shader_desc(sg.query_backend()))
 }
+
+load_text_premultiplied_shader :: proc() -> sg.Shader {
+	return sg.make_shader(text_premultiplied_shader_desc(sg.query_backend()))
+}

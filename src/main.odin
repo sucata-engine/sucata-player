@@ -16,17 +16,18 @@ main :: proc() {
 
 	build_hash, is_build := build.get_build()
 	defer delete(build_hash)
-	if !is_build && len(os.args) < 2 && build.has_assets_next_to_executable() {
+	args := without_flags(os.args)
+	if !is_build && len(args) < 2 && build.has_assets_next_to_executable() {
 		is_build = true
 	}
 	core.is_build_mode = is_build
+	core.is_headless = has_flag(os.args[1:], "--headless")
 
 	if core.is_build_mode {
 		build.run(build_hash)
 		return
 	}
 
-	args := os.args
 	if len(args) < 2 {
 		common.print_error("You need to pass at least one argument to run it.")
 		return
@@ -48,4 +49,20 @@ run :: proc(args: []string) {
 
 	lua.init_lua(filesystem.filesystem.file)
 	core.main()
+}
+
+has_flag :: proc(args: []string, flag: string) -> bool {
+	for arg in args {
+		if arg == flag do return true
+	}
+	return false
+}
+
+without_flags :: proc(args: []string) -> []string {
+	result := make([dynamic]string, 0, len(args))
+	for arg, i in args {
+		if i > 0 && arg == "--headless" do continue
+		append(&result, arg)
+	}
+	return result[:]
 }

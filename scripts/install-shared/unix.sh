@@ -50,3 +50,5 @@ fi
 ODIN_ROOT="$ODIN_ROOT" sh "$ODIN_ROOT/vendor/miniaudio/src/build_miniaudio.sh"
 
 "$SCRIPTS_DIR/install-luajit/unix.sh"
+
+"$SCRIPTS_DIR/install-enet/unix.sh"

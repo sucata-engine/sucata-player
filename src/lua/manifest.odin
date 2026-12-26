@@ -4,6 +4,7 @@ import "../common"
 import "../core"
 import "../filesystem"
 import "../graphics"
+import "../network"
 import "core:c"
 import "core:fmt"
 import "core:path/filepath"
@@ -43,6 +44,12 @@ apply_manifest :: proc(L: ^lua.State) {
 
 	read_native_libs(L, manifest)
 	read_graphics(L, manifest)
+	read_network(L, manifest)
+	read_server(L, manifest)
+
+	if headless, ok := manifest_flag(L, manifest, "headless"); ok && headless != 0 {
+		core.is_headless = true
+	}
 
 	if icon, ok := manifest_string(L, manifest, "icon"); ok {
 		core.windowConfig.icon = icon
@@ -99,6 +106,57 @@ apply_manifest :: proc(L: ^lua.State) {
 	}
 	if _, ok := manifest_flag(L, window, "show_debug_info"); ok {
 		common.print_warning("manifest.lua: window.show_debug_info was removed, press F1 in sucata run to open the DevTools")
+	}
+}
+
+@(private = "file")
+read_network :: proc(L: ^lua.State, manifest: c.int) {
+	lua.getfield(L, manifest, "network")
+	defer lua.pop(L, 1)
+	if !lua.istable(L, -1) {
+		return
+	}
+	network_table := lua.gettop(L)
+
+	if value, ok := manifest_number(L, network_table, "http_timeout"); ok {
+		if value >= 0 {
+			network.settings.http_timeout = value
+		} else {
+			common.print_warning("manifest.lua: network.http_timeout must be 0 or more")
+		}
+	}
+	if value, ok := manifest_number(L, network_table, "max_message_size"); ok {
+		if value >= 1 {
+			network.settings.max_message_size = int(value)
+		} else {
+			common.print_warning("manifest.lua: network.max_message_size must be at least 1")
+		}
+	}
+	if value, ok := manifest_number(L, network_table, "max_peers"); ok {
+		if value >= 1 {
+			network.settings.max_peers = int(value)
+		} else {
+			common.print_warning("manifest.lua: network.max_peers must be at least 1")
+		}
+	}
+	if value, ok := manifest_string(L, network_table, "user_agent"); ok {
+		network.settings.user_agent = value
+	}
+}
+
+@(private = "file")
+read_server :: proc(L: ^lua.State, manifest: c.int) {
+	lua.getfield(L, manifest, "server")
+	defer lua.pop(L, 1)
+	if !lua.istable(L, -1) {
+		return
+	}
+	if value, ok := manifest_number(L, lua.gettop(L), "tick_rate"); ok {
+		if value >= 1 && value <= 1000 {
+			core.headless_tick_rate = i32(value)
+		} else {
+			common.print_warning("manifest.lua: server.tick_rate must be between 1 and 1000, using %d", core.DEFAULT_HEADLESS_TICK_RATE)
+		}
 	}
 }
 

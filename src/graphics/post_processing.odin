@@ -3,6 +3,8 @@ package graphics
 import "../common"
 import shader "../shaders/post_processing"
 import "core:c"
+import "core:math/linalg"
+import "core:strings"
 import sg "shared:sokol/gfx"
 
 Postfx_Vertex :: struct {
@@ -27,6 +29,7 @@ postfx_inited: bool
 POSTFX_EFFECT_STREAM_CAPACITY_BYTES :: 256 * 1024
 postfx_effect_stream: Vertex_Stream
 postfx_effect_offsets: [dynamic]c.int
+postfx_uniforms: [dynamic]u8
 
 postfx_passthrough_pipeline: sg.Pipeline
 postfx_passthrough_shader: sg.Shader
@@ -121,6 +124,8 @@ shutdown_postfx :: proc() {
 		destroy_vertex_stream(&postfx_effect_stream)
 		delete(postfx_effect_offsets)
 		postfx_effect_offsets = {}
+		delete(postfx_uniforms)
+		postfx_uniforms = {}
 		shutdown_offscreen(&postfx_targets[0])
 		shutdown_offscreen(&postfx_targets[1])
 		postfx_inited = false
@@ -150,7 +155,7 @@ preprocess_postfx :: proc(src: ^Offscreen) {
 	for effect in effects {
 		if !effect.enabled do continue
 
-		shader, ok := custom_shaders[effect.id]
+		shader, ok := &custom_shaders[effect.id]
 		if !ok do continue
 
 		vertex_data := get_post_processing_vertex_data(shader, effect.args)
@@ -167,11 +172,15 @@ preprocess_postfx :: proc(src: ^Offscreen) {
 	for effect in effects {
 		if !effect.enabled do continue
 
-		shader, ok := custom_shaders[effect.id]
+		shader, ok := &custom_shaders[effect.id]
 		if !ok do continue
 
 		vertex_offset := postfx_effect_offsets[effect_index]
 		effect_index += 1
+
+		views := custom_views(current_src.color_tex_view, shader, effect.args)
+		clear(&postfx_uniforms)
+		push_uniforms(&postfx_uniforms, shader, linalg.MATRIX4F32_IDENTITY, effect.args)
 
 		pass_action := sg.Pass_Action{}
 		pass_action.colors[0] = {
@@ -187,20 +196,17 @@ preprocess_postfx :: proc(src: ^Offscreen) {
 				},
 			},
 		)
-		sg.apply_pipeline(shader.pipeline)
+		sg.apply_pipeline(custom_pipeline(shader, .Replace))
 		sg.apply_bindings(
 			{
 				vertex_buffers = {0 = postfx_effect_stream.buffer},
 				vertex_buffer_offsets = {0 = vertex_offset},
 				index_buffer = postfx_ib,
-				views = get_views_data_with_custom_shader(
-					current_src.color_tex_view,
-					shader,
-					effect.args,
-				),
-				samplers = get_samplers_data(false),
+				views = views,
+				samplers = custom_samplers(shader, quad_sampler),
 			},
 		)
+		apply_uniform_blocks(postfx_uniforms[:], shader.uniform_sizes)
 		sg.draw(0, 6, 1)
 		sg.end_pass()
 
@@ -235,6 +241,7 @@ add_post_processing :: proc(shader_id: u32) {
 remove_post_processing :: proc(shader_id: u32) {
 	for &effect, i in effects {
 		if effect.id == shader_id {
+			common.delete_shader_args(effect.args)
 			ordered_remove(&effects, i)
 			break
 		}
@@ -248,8 +255,15 @@ set_post_processing_args :: proc(
 ) {
 	for &effect in effects {
 		if effect.id == shader_id {
-			effect.args[field] = value
+			if field in effect.args {
+				old := effect.args[field]
+				common.delete_argument_value(old)
+				effect.args[field] = value
+			} else {
+				effect.args[strings.clone(field)] = value
+			}
 			return
 		}
 	}
+	common.delete_argument_value(value)
 }

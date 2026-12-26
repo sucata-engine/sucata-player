@@ -16,11 +16,21 @@ AtlasProps :: struct {
 	linear:  bool,
 }
 
+Blend_Mode :: enum u8 {
+	Alpha,
+	Add,
+	Multiply,
+	Screen,
+	Replace,
+	Premultiplied,
+}
+
 ShaderArgumentValue :: union {
 	f32,
 	[2]f32,
 	[3]f32,
 	[4]f32,
+	[]f32,
 	string,
 }
 
@@ -57,6 +67,8 @@ GroupObjectProps :: struct {
 	shader:  u32,
 	fixed:   bool,
 	tiled:   bool,
+	blend:   Blend_Mode,
+	target:  u32,
 	quads:   ^[dynamic]QuadProp,
 	args:    ^[dynamic]ShaderArgs,
 }
@@ -76,10 +88,29 @@ TextObjectProps :: struct {
 	opacity:     Maybe(f32),
 	align:       TextAlign,
 	max_width:   f32,
+	blend:       Blend_Mode,
+	target:      u32,
 	shader_args: ShaderArgs,
 }
 
 GraphicObjectProps :: union {
 	TextObjectProps,
 	GroupObjectProps,
+}
+
+delete_argument_value :: proc(value: ShaderArgumentValue) {
+	#partial switch v in value {
+	case string:
+		delete(v)
+	case []f32:
+		delete(v)
+	}
+}
+
+delete_shader_args :: proc(args: ShaderArgs) {
+	for key, value in args {
+		delete_argument_value(value)
+		delete(key)
+	}
+	delete(args)
 }

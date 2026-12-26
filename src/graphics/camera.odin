@@ -8,11 +8,13 @@ Camera :: struct {
 	rotation: f32,
 }
 
-camera: Camera = {
+DEFAULT_CAMERA :: Camera {
 	position = {0, 0},
 	zoom     = 1.0,
 	rotation = 0.0,
 }
+
+camera: Camera = DEFAULT_CAMERA
 
 set_camera_position :: proc(x, y: f32) {
 	camera.position = {x, y}
@@ -36,20 +38,28 @@ invalidate_mvp_cache :: proc() {
 	mvp_cache_fixed_valid = false
 }
 
-get_view_projection_matrix :: proc(game_width, game_height: i32) -> matrix[4, 4]f32 {
-	projection := linalg.matrix_ortho3d_f32(0, f32(game_width), f32(game_height), 0, -1, 1)
+camera_matrix :: proc(view_camera: Camera, width, height: f32, flip_y: bool) -> matrix[4, 4]f32 {
+	bottom, top := height, f32(0)
+	if flip_y {
+		bottom, top = top, bottom
+	}
+	projection := linalg.matrix_ortho3d_f32(0, width, bottom, top, -1, 1)
 
-	view := linalg.matrix4_translate_f32({-camera.position.x, -camera.position.y, 0})
-	view = linalg.matrix_mul(view, linalg.matrix4_scale_f32({camera.zoom, camera.zoom, 1}))
+	view := linalg.matrix4_translate_f32({-view_camera.position.x, -view_camera.position.y, 0})
+	view = linalg.matrix_mul(view, linalg.matrix4_scale_f32({view_camera.zoom, view_camera.zoom, 1}))
 
-	if camera.rotation != 0 {
-		view = linalg.matrix_mul(view, linalg.matrix4_rotate_f32(camera.rotation, {0, 0, 1}))
+	if view_camera.rotation != 0 {
+		view = linalg.matrix_mul(view, linalg.matrix4_rotate_f32(view_camera.rotation, {0, 0, 1}))
 	}
 
 	return linalg.matrix_mul(projection, view)
 }
 
 get_mvp :: proc(fixed: bool) -> matrix[4, 4]f32 {
+	if target, ok := render_targets[queue_target]; ok {
+		return target_mvp(target, fixed)
+	}
+
 	if fixed {
 		if !mvp_cache_fixed_valid {
 			mvp_cache_fixed = get_fixed_mvp()
@@ -59,7 +69,7 @@ get_mvp :: proc(fixed: bool) -> matrix[4, 4]f32 {
 	}
 
 	if !mvp_cache_dynamic_valid {
-		mvp_cache_dynamic = get_view_projection_matrix(game_width, game_height)
+		mvp_cache_dynamic = camera_matrix(camera, f32(game_width), f32(game_height), false)
 		mvp_cache_dynamic_valid = true
 	}
 	return mvp_cache_dynamic

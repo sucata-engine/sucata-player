@@ -7,6 +7,7 @@ import "../graphics"
 import "./audio"
 import cam "./camera"
 import "./file_system"
+import lua_net "./net"
 import "./system"
 import "./window"
 import "core:c"
@@ -45,6 +46,9 @@ RUNTIME_MODULES := [?]Runtime_Module {
 	{"sucata.input", "=sucata/input", #load("runtime/input.lua", string)},
 	{"sucata.gamepad", "=sucata/gamepad", #load("runtime/gamepad.lua", string)},
 	{"sucata.devtools", "=sucata/devtools", #load("runtime/devtools.lua", string)},
+	{"sucata.transport", "=sucata/transport", #load("runtime/transport.lua", string)},
+	{"sucata.http", "=sucata/http", #load("runtime/http.lua", string)},
+	{"sucata.net", "=sucata/net", #load("runtime/net.lua", string)},
 }
 
 lua_namespaces :: []lua_common.LuaNamespace {
@@ -53,6 +57,7 @@ lua_namespaces :: []lua_common.LuaNamespace {
 	file_system.FILE_SYSTEM_NAMESPACE,
 	graphic.GRAPHIC_NAMESPACE,
 	window.WINDOW_NAMESPACE,
+	lua_net.NET_NAMESPACE,
 	ui.UI_NAMESPACE,
 	system.SYSTEM_NAMESPACE,
 }
@@ -418,6 +423,14 @@ create_runtime_data :: proc(L: ^lua.State) {
 
 	lua.pushcfunction(L, runtime_native_path)
 	lua.setfield(L, -2, "_native_path")
+
+	lua.pushcfunction(L, runtime_is_headless)
+	lua.setfield(L, -2, "is_headless")
+}
+
+runtime_is_headless :: proc "c" (L: ^lua.State) -> c.int {
+	lua.pushboolean(L, b32(core.is_headless))
+	return 1
 }
 
 runtime_native_path :: proc "c" (L: ^lua.State) -> c.int {

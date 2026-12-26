@@ -15,6 +15,11 @@ PRELOAD_FUNCTION :: lua_common.LuaFunction {
 		if !lua_common.validate_arg_count(L, 1, "preload") do return 0
 		if !lua_common.validate_string(L, 1, "preload") do return 0
 
+		if core.is_headless {
+			lua.pushboolean(L, false)
+			return 1
+		}
+
 		path := strings.clone_from_cstring(lua.tostring(L, 1), core.temp_allocator)
 		clip := audio_engine.get_clip(path)
 		lua.pushboolean(L, b32(clip != nil))

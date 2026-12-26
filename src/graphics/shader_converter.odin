@@ -65,6 +65,12 @@ get_uniform_type :: proc(uniform_type: string) -> sg.Uniform_Type {
 		return .FLOAT3
 	case "vec4":
 		return .FLOAT4
+	case "ivec2":
+		return .INT2
+	case "ivec3":
+		return .INT3
+	case "ivec4":
+		return .INT4
 	}
 	return .INVALID
 }
@@ -179,6 +185,7 @@ create_shader_attributes :: proc(program: json.Object) -> [16]ShaderAttribute {
 			kind = .UV
 		}
 
+		if i >= len(attributes) do break
 		attributes[i] = ShaderAttribute {
 			name   = name,
 			kind   = kind,
@@ -199,12 +206,14 @@ create_shader_views :: proc(program: json.Object) -> [32]ShaderView {
 	views_val, ok := program["views"].(json.Array)
 	if !ok do return views
 
-	for view, i in views_val {
+	for view in views_val {
 		obj := view.(json.Object)
 		texture := obj["texture"].(json.Object)
-		view_name := strings.clone(json_str(texture["name"]))
-		views[i] = ShaderView {
-			name = view_name,
+		slot := int(json_num(texture["slot"]))
+		if slot >= len(views) do continue
+		views[slot] = ShaderView {
+			name = strings.clone(json_str(texture["name"])),
+			used = true,
 		}
 	}
 
@@ -217,15 +226,66 @@ create_shader_sampler :: proc(program: json.Object) -> [12]ShaderSampler {
 	samplers_val, ok := program["samplers"].(json.Array)
 	if !ok do return samplers
 
-	for sampler, i in samplers_val {
+	for sampler in samplers_val {
 		obj := sampler.(json.Object)
-		sampler_name := strings.clone(json_str(obj["name"]))
-		samplers[i] = ShaderSampler {
-			name = sampler_name,
+		slot := int(json_num(obj["slot"]))
+		if slot >= len(samplers) do continue
+		samplers[slot] = ShaderSampler {
+			name = strings.clone(json_str(obj["name"])),
+			used = true,
 		}
 	}
 
 	return samplers
+}
+
+create_uniform_blocks :: proc(program: json.Object) -> Uniform_Blocks {
+	result: Uniform_Blocks
+
+	blocks_val, ok := program["uniform_blocks"].(json.Array)
+	if !ok do return result
+
+	for block in blocks_val {
+		obj := block.(json.Object)
+		slot := int(json_num(obj["slot"]))
+		if slot >= len(result) do continue
+		result[slot].size = int(json_num(obj["size"]))
+
+		members_val, has_members := obj["members"].(json.Array)
+		if !has_members {
+			if slot == 0 && result[slot].size >= size_of(matrix[4, 4]f32) {
+				members := make([]Uniform_Member, 1)
+				members[0] = {
+					name       = strings.clone("mvp"),
+					kind       = .Mat4,
+					components = 16,
+				}
+				result[slot].members = members
+			}
+			continue
+		}
+
+		members := make([]Uniform_Member, len(members_val))
+		for member, i in members_val {
+			member_obj := member.(json.Object)
+			kind: Uniform_Kind
+			switch json_str(member_obj["kind"]) {
+			case "int":
+				kind = .Int
+			case "mat4":
+				kind = .Mat4
+			}
+			members[i] = Uniform_Member {
+				name       = strings.clone(json_str(member_obj["name"])),
+				kind       = kind,
+				components = int(json_num(member_obj["components"])),
+				offset     = int(json_num(member_obj["offset"])),
+			}
+		}
+		result[slot].members = members
+	}
+
+	return result
 }
 
 fill_shader_funcs :: proc(desc: ^sg.Shader_Desc, program: json.Object) {
@@ -253,12 +313,21 @@ fill_shader_funcs :: proc(desc: ^sg.Shader_Desc, program: json.Object) {
 	)
 }
 
+glsl_uniform_name :: proc(block: json.Object, name: string) -> string {
+	if name == json_str(block["struct_name"]) {
+		return name
+	}
+	return fmt.tprintf("%s.%s", json_str(block["inst_name"]), name)
+}
+
 fill_uniform_blocks :: proc(desc: ^sg.Shader_Desc, program: json.Object, fill_glsl: bool = false) {
 	blocks, ok := program["uniform_blocks"].(json.Array)
 	if !ok do return
 
-	for block, i in blocks {
+	for block in blocks {
 		obj := block.(json.Object)
+		i := int(json_num(obj["slot"]))
+		if i >= len(desc.uniform_blocks) do continue
 		desc.uniform_blocks[i].stage = get_shader_stage(json_str(obj["stage"]))
 		desc.uniform_blocks[i].layout = .STD140
 		desc.uniform_blocks[i].size = u32(json_num(obj["size"]))
@@ -276,7 +345,7 @@ fill_uniform_blocks :: proc(desc: ^sg.Shader_Desc, program: json.Object, fill_gl
 					if name := uo["glsl_name"]; name != nil {
 						desc.uniform_blocks[i].glsl_uniforms[j].glsl_name =
 							strings.clone_to_cstring(
-								json_str(name),
+								glsl_uniform_name(obj, json_str(name)),
 								allocator = context.temp_allocator,
 							)
 					}
@@ -296,8 +365,10 @@ fill_views :: proc(desc: ^sg.Shader_Desc, program: json.Object) {
 	views, ok := program["views"].(json.Array)
 	if !ok do return
 
-	for view, i in views {
+	for view in views {
 		obj := view.(json.Object)["texture"].(json.Object)
+		i := int(json_num(obj["slot"]))
+		if i >= len(desc.views) do continue
 		desc.views[i].texture.stage = get_shader_stage(json_str(obj["stage"]))
 		desc.views[i].texture.image_type = get_image_type(json_str(obj["type"]))
 		desc.views[i].texture.sample_type = get_image_sample_type(json_str(obj["sample_type"]))
@@ -318,8 +389,10 @@ fill_samplers :: proc(desc: ^sg.Shader_Desc, program: json.Object) {
 	samplers, ok := program["samplers"].(json.Array)
 	if !ok do return
 
-	for smp, i in samplers {
+	for smp in samplers {
 		obj := smp.(json.Object)
+		i := int(json_num(obj["slot"]))
+		if i >= len(desc.samplers) do continue
 		desc.samplers[i].stage = get_shader_stage(json_str(obj["stage"]))
 		desc.samplers[i].sampler_type = get_sampler_type(json_str(obj["sampler_type"]))
 
@@ -360,15 +433,13 @@ create_shader_desc_from_schd :: proc(
 	backend: sg.Backend,
 	schd_data: []byte,
 ) -> (
-	sg.Shader_Desc,
-	[16]ShaderAttribute,
-	[32]ShaderView,
-	[12]ShaderSampler,
-	bool,
+	desc: sg.Shader_Desc,
+	layout: Shader_Layout,
+	ok: bool,
 ) {
 	json_data, json_ok := json.parse(schd_data)
 	if json_ok != .None {
-		return {}, {}, {}, {}, false
+		return {}, {}, false
 	}
 	defer json.destroy_value(json_data)
 
@@ -385,23 +456,25 @@ create_shader_desc_from_schd :: proc(
 	}
 	program := find_program_in_schd(json_data, slang_name)
 	if program == nil {
-		return {}, {}, {}, {}, false
+		return {}, {}, false
 	}
-	attributes := create_shader_attributes(program)
-	views := create_shader_views(program)
-	samplers := create_shader_sampler(program)
+	layout = Shader_Layout {
+		attributes = create_shader_attributes(program),
+		views      = create_shader_views(program),
+		samplers   = create_shader_sampler(program),
+		blocks     = create_uniform_blocks(program),
+	}
 
-	desc: sg.Shader_Desc
 	fill_shader_funcs(&desc, program)
 	fill_uniform_blocks(&desc, program, fill_glsl = backend == .GLCORE)
 	fill_views(&desc, program)
 	fill_samplers(&desc, program)
 	fill_texture_sampler_pairs(&desc, program, use_glsl_name = backend == .GLCORE)
 
-	if attrs_val, ok := program["attrs"].(json.Array); ok {
+	if attrs_val, has_attrs := program["attrs"].(json.Array); has_attrs {
 		for attr, i in attrs_val {
 			obj := attr.(json.Object)
-			desc.attrs[i].base_type = get_shader_base_attr_type(json_str(obj["type"]))
+			desc.attrs[i].base_type = get_shader_base_attr_type(json_str(obj["base_type"]))
 			#partial switch backend {
 			case .GLCORE:
 				desc.attrs[i].glsl_name = strings.clone_to_cstring(
@@ -429,5 +502,5 @@ create_shader_desc_from_schd :: proc(
 		)
 	}
 
-	return desc, attributes, views, samplers, true
+	return desc, layout, true
 }
