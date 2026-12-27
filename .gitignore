@@ -37,4 +37,3 @@ src/enet/lib/
 !test/graphic/*.lua
 .sucata/
 test/**/build/
-test/**/*
