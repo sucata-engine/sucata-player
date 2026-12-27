@@ -35,6 +35,7 @@ init_microui :: proc() {
 
 	sgl.setup(
 		{
+			depth_format = .NONE,
 			logger = sgl.Logger(shelpers.logger(&DEFAULT_CONTEXT)),
 			allocator = sgl.Allocator(shelpers.allocator(&DEFAULT_CONTEXT)),
 		},

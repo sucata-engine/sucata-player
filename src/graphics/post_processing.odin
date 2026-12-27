@@ -69,12 +69,26 @@ resize_postfx :: proc(width, height: i32) {
 	if !postfx_inited {
 		return
 	}
-	shutdown_offscreen(&postfx_targets[0])
-	shutdown_offscreen(&postfx_targets[1])
+	release_postfx_targets()
 	shutdown_offscreen(&offscreen)
-	postfx_targets[0] = create_offscreen(width, height)
-	postfx_targets[1] = create_offscreen(width, height)
 	offscreen = create_offscreen(width, height)
+}
+
+ensure_postfx_target :: proc(index: int, width, height: i32) -> ^Offscreen {
+	target := &postfx_targets[index]
+	if target.color_img.id == 0 {
+		target^ = create_offscreen(width, height)
+	}
+	return target
+}
+
+release_postfx_targets :: proc() {
+	for &target in postfx_targets {
+		if target.color_img.id != 0 {
+			shutdown_offscreen(&target)
+			target = {}
+		}
+	}
 }
 
 init_postfx :: proc(width, height: i32) {
@@ -84,8 +98,6 @@ init_postfx :: proc(width, height: i32) {
 	if postfx_inited {
 		return
 	}
-	postfx_targets[0] = create_offscreen(width, height)
-	postfx_targets[1] = create_offscreen(width, height)
 	offscreen = create_offscreen(width, height)
 
 	flip_y := !sg.query_features().origin_top_left
@@ -126,14 +138,14 @@ shutdown_postfx :: proc() {
 		postfx_effect_offsets = {}
 		delete(postfx_uniforms)
 		postfx_uniforms = {}
-		shutdown_offscreen(&postfx_targets[0])
-		shutdown_offscreen(&postfx_targets[1])
+		release_postfx_targets()
 		postfx_inited = false
 	}
 }
 
 preprocess_postfx :: proc(src: ^Offscreen) {
 	if !postfx_inited || len(effects) == 0 {
+		release_postfx_targets()
 		postfx_final_src = src.color_tex_view
 		return
 	}
@@ -187,14 +199,9 @@ preprocess_postfx :: proc(src: ^Offscreen) {
 			load_action = .DONTCARE,
 		}
 
+		target := ensure_postfx_target(pong, src.width, src.height)
 		sg.begin_pass(
-			{
-				action = pass_action,
-				attachments = {
-					colors = {0 = postfx_targets[pong].color_att_view},
-					depth_stencil = postfx_targets[pong].depth_att_view,
-				},
-			},
+			{action = pass_action, attachments = {colors = {0 = target.color_att_view}}},
 		)
 		sg.apply_pipeline(custom_pipeline(shader, .Replace))
 		sg.apply_bindings(
@@ -210,7 +217,7 @@ preprocess_postfx :: proc(src: ^Offscreen) {
 		sg.draw(0, 6, 1)
 		sg.end_pass()
 
-		current_src = &postfx_targets[pong]
+		current_src = target
 		ping, pong = pong, ping
 	}
 

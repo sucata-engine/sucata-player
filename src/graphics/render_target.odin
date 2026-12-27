@@ -67,7 +67,7 @@ ensure_target :: proc(target: ^Render_Target) {
 		height    = target.height,
 		view      = target.surface.color_tex_view,
 		hot       = true,
-		gpu_bytes = int(target.width) * int(target.height) * 8,
+		gpu_bytes = int(target.width) * int(target.height) * 4,
 		target    = target.id,
 	}
 	begin_surface_pass(&target.surface, true, target.clear_color)
@@ -143,10 +143,7 @@ begin_surface_pass :: proc(surface: ^Offscreen, clear: bool, color: sg.Color) {
 	sg.begin_pass(
 		{
 			action = action,
-			attachments = {
-				colors = {0 = surface.color_att_view},
-				depth_stencil = surface.depth_att_view,
-			},
+			attachments = {colors = {0 = surface.color_att_view}},
 		},
 	)
 }

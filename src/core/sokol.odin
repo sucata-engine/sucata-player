@@ -17,6 +17,7 @@ import lua "../luajit"
 
 BACKGROUND_FPS :: 15
 MINIMIZED_FPS :: 5
+MAX_FRAME_DEBT_SECONDS :: 0.002
 
 is_window_focused: bool = true
 is_window_minimized: bool = false
@@ -76,7 +77,9 @@ init_sokol :: proc() {
 			window_title = window_title,
 			allocator = sapp.Allocator(shelpers.allocator(&DEFAULT_CONTEXT)),
 			logger = sapp.Logger(shelpers.logger(&DEFAULT_CONTEXT)),
-			swap_interval = windowConfig.vsync,
+			swap_interval = max(windowConfig.vsync, 0),
+			disable_vsync = windowConfig.vsync <= 0,
+			depth_format = .NONE,
 			fullscreen = windowConfig.fullscreen,
 			high_dpi = windowConfig.high_dpi,
 			icon = icon_desc,
@@ -161,6 +164,30 @@ get_target_fps :: proc() -> i32 {
 	return windowConfig.max_fps
 }
 
+frame_deadline: f64
+
+limit_frame_rate :: proc() {
+	target_fps := get_target_fps()
+	if target_fps <= 0 {
+		frame_deadline = 0
+		return
+	}
+
+	target_frame_seconds := 1.0 / f64(target_fps)
+	now := st.sec(st.now())
+	if frame_deadline == 0 {
+		frame_deadline = now
+	}
+
+	frame_deadline = min(frame_deadline + target_frame_seconds, now + target_frame_seconds)
+	remaining := frame_deadline - now
+	if remaining > 0 {
+		time.sleep(time.Duration(remaining * f64(time.Second)))
+	} else if remaining < -MAX_FRAME_DEBT_SECONDS {
+		frame_deadline = now
+	}
+}
+
 elapsed_time := 0.0
 frame_callback :: proc "c" () {
 	context = DEFAULT_CONTEXT
@@ -243,14 +270,7 @@ frame_callback :: proc "c" () {
 
 	update_ffi_stats(frame_start_time)
 
-	target_fps := get_target_fps()
-	if target_fps > 0 {
-		target_frame_seconds := 1.0 / f64(target_fps)
-		elapsed_seconds := st.sec(st.since(frame_start_time))
-		if elapsed_seconds < target_frame_seconds {
-			time.sleep(time.Duration((target_frame_seconds - elapsed_seconds) * f64(time.Second)))
-		}
-	}
+	limit_frame_rate()
 }
 
 event_callback :: proc "c" (event: ^sapp.Event) {
