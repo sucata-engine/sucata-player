@@ -1,6 +1,8 @@
 package core
 
 import "../common"
+import "core:math"
+import "core:strings"
 import "core:unicode/utf8"
 import sapp "shared:sokol/app"
 import sg "shared:sokol/gfx"
@@ -22,6 +24,9 @@ Mu_Textbox_State :: struct {
 	len: int,
 }
 mu_text_state: map[string]^Mu_Textbox_State
+
+MU_ATLAS_WIDTH :: mu.DEFAULT_ATLAS_WIDTH
+MU_ATLAS_HEIGHT :: mu.DEFAULT_ATLAS_HEIGHT + LATIN1_ATLAS_HEIGHT
 
 mu_atlas_image: sg.Image
 mu_atlas_view: sg.View
@@ -63,21 +68,22 @@ init_microui :: proc() {
 }
 
 microui_upload_atlas :: proc() {
-	pixel_count := mu.DEFAULT_ATLAS_WIDTH * mu.DEFAULT_ATLAS_HEIGHT
+	pixel_count := MU_ATLAS_WIDTH * MU_ATLAS_HEIGHT
 	atlas_rgba := make([]u8, pixel_count * 4)
 	defer delete(atlas_rgba)
 
-	for alpha, i in mu.default_atlas_alpha {
+	default_count := len(mu.default_atlas_alpha)
+	for i in 0 ..< pixel_count {
 		atlas_rgba[i * 4 + 0] = 255
 		atlas_rgba[i * 4 + 1] = 255
 		atlas_rgba[i * 4 + 2] = 255
-		atlas_rgba[i * 4 + 3] = alpha
+		atlas_rgba[i * 4 + 3] = i < default_count ? mu.default_atlas_alpha[i] : latin1_atlas_alpha[i - default_count]
 	}
 
 	mu_atlas_image = sg.make_image(
 		{
-			width = mu.DEFAULT_ATLAS_WIDTH,
-			height = mu.DEFAULT_ATLAS_HEIGHT,
+			width = MU_ATLAS_WIDTH,
+			height = MU_ATLAS_HEIGHT,
 			pixel_format = .RGBA8,
 			data = {ptr = &atlas_rgba[0], size = uint(len(atlas_rgba))},
 		},
@@ -94,14 +100,25 @@ microui_upload_atlas :: proc() {
 }
 
 shutdown_microui :: proc() {
-	for _, ptr in mu_bool_state do free(ptr)
+	for id, ptr in mu_bool_state {
+		delete(id)
+		free(ptr)
+	}
 	delete(mu_bool_state)
 
-	for _, ptr in mu_real_state do free(ptr)
+	for id, ptr in mu_real_state {
+		delete(id)
+		free(ptr)
+	}
 	delete(mu_real_state)
 
-	for _, ptr in mu_text_state do free(ptr)
+	for id, ptr in mu_text_state {
+		delete(id)
+		free(ptr)
+	}
 	delete(mu_text_state)
+
+	unload_ui_fonts()
 
 	sgl.destroy_pipeline(mu_pipeline)
 
@@ -141,31 +158,59 @@ microui_ensure_root :: proc() {
 	}
 }
 
-ui_dpi_scale :: proc() -> f32 {
-	scale := sapp.dpi_scale()
-	return scale > 0 ? scale : 1.0
+Ui_View :: struct {
+	x, y, width, height: i32,
+	logical_width:       f32,
+	logical_height:      f32,
+	scale:               f32,
+}
+
+ui_view: Ui_View
+
+get_ui_view :: proc() -> Ui_View {
+	screen_width := sapp.width()
+	screen_height := sapp.height()
+
+	if windowConfig.keep_aspect > 0 {
+		x, y, w, h: i32
+		if windowConfig.keep_aspect == 2 {
+			x, y, w, h = get_game_screen_crop(screen_width, screen_height)
+		} else {
+			x, y, w, h = get_game_screen(screen_width, screen_height)
+		}
+		if w > 0 && h > 0 {
+			logical_width := f32(windowConfig.width)
+			return {x, y, w, h, logical_width, f32(windowConfig.height), f32(w) / logical_width}
+		}
+	}
+
+	dpi := sapp.dpi_scale()
+	scale := dpi > 0 ? dpi : 1.0
+	return {0, 0, screen_width, screen_height, f32(screen_width) / scale, f32(screen_height) / scale, scale}
+}
+
+ui_snap :: proc(value: f32) -> f32 {
+	return math.round(value * ui_view.scale) / ui_view.scale
 }
 
 microui_render :: proc() {
-	scale := ui_dpi_scale()
-	physical_width := sapp.widthf()
-	physical_height := sapp.heightf()
-	logical_width := physical_width / scale
-	logical_height := physical_height / scale
+	trim_ui_fonts()
+	ui_view = get_ui_view()
+	scale := ui_view.scale
 
 	sgl.push_pipeline()
 	sgl.load_pipeline(mu_pipeline)
 
-	sgl.viewport(0, 0, i32(physical_width), i32(physical_height), true)
+	sgl.viewport(ui_view.x, ui_view.y, ui_view.width, ui_view.height, true)
 	sgl.matrix_mode_projection()
 	sgl.load_identity()
-	sgl.ortho(0, logical_width, logical_height, 0, -1, 1)
+	sgl.ortho(0, ui_view.logical_width, ui_view.logical_height, 0, -1, 1)
 	sgl.matrix_mode_modelview()
 	sgl.load_identity()
 
 	sgl.enable_texture()
 	sgl.texture(mu_atlas_view, mu_atlas_sampler)
-	sgl.scissor_rect(0, 0, i32(physical_width), i32(physical_height), true)
+	sgl.scissor_rect(ui_view.x, ui_view.y, ui_view.width, ui_view.height, true)
 
 	cmd: ^mu.Command
 	for mu.next_command(&mu_ctx, &cmd) {
@@ -181,16 +226,16 @@ microui_render :: proc() {
 
 		case ^mu.Command_Clip:
 			sgl.scissor_rect(
-				i32(f32(v.rect.x) * scale),
-				i32(f32(v.rect.y) * scale),
-				i32(f32(v.rect.w) * scale),
-				i32(f32(v.rect.h) * scale),
+				ui_view.x + i32(math.round(f32(v.rect.x) * scale)),
+				ui_view.y + i32(math.round(f32(v.rect.y) * scale)),
+				i32(math.ceil(f32(v.rect.w) * scale)),
+				i32(math.ceil(f32(v.rect.h) * scale)),
 				true,
 			)
 		}
 	}
 
-	sgl.scissor_rect(0, 0, i32(physical_width), i32(physical_height), true)
+	sgl.scissor_rect(ui_view.x, ui_view.y, ui_view.width, ui_view.height, true)
 	sgl.disable_texture()
 
 	sgl.pop_pipeline()
@@ -199,33 +244,80 @@ microui_render :: proc() {
 }
 
 microui_draw_atlas_rect :: proc(dst: mu.Rect, src: mu.Rect, color: mu.Color) {
-	u0 := f32(src.x) / mu.DEFAULT_ATLAS_WIDTH
-	v0 := f32(src.y) / mu.DEFAULT_ATLAS_HEIGHT
-	u1 := f32(src.x + src.w) / mu.DEFAULT_ATLAS_WIDTH
-	v1 := f32(src.y + src.h) / mu.DEFAULT_ATLAS_HEIGHT
+	x0 := ui_snap(f32(dst.x))
+	y0 := ui_snap(f32(dst.y))
+	x1 := dst.w > 0 ? max(ui_snap(f32(dst.x + dst.w)), x0 + 1 / ui_view.scale) : x0
+	y1 := dst.h > 0 ? max(ui_snap(f32(dst.y + dst.h)), y0 + 1 / ui_view.scale) : y0
 
-	x0 := f32(dst.x)
-	y0 := f32(dst.y)
-	x1 := f32(dst.x + dst.w)
-	y1 := f32(dst.y + dst.h)
+	microui_draw_quad(
+		{x0, y0, x1, y1},
+		{
+			f32(src.x) / MU_ATLAS_WIDTH,
+			f32(src.y) / MU_ATLAS_HEIGHT,
+			f32(src.x + src.w) / MU_ATLAS_WIDTH,
+			f32(src.y + src.h) / MU_ATLAS_HEIGHT,
+		},
+		color,
+	)
+}
 
+microui_draw_quad :: proc(corners: [4]f32, uv: [4]f32, color: mu.Color) {
 	sgl.begin_quads()
-	sgl.v2f_t2f_c4b(x0, y0, u0, v0, color.r, color.g, color.b, color.a)
-	sgl.v2f_t2f_c4b(x1, y0, u1, v0, color.r, color.g, color.b, color.a)
-	sgl.v2f_t2f_c4b(x1, y1, u1, v1, color.r, color.g, color.b, color.a)
-	sgl.v2f_t2f_c4b(x0, y1, u0, v1, color.r, color.g, color.b, color.a)
+	sgl.v2f_t2f_c4b(corners[0], corners[1], uv[0], uv[1], color.r, color.g, color.b, color.a)
+	sgl.v2f_t2f_c4b(corners[2], corners[1], uv[2], uv[1], color.r, color.g, color.b, color.a)
+	sgl.v2f_t2f_c4b(corners[2], corners[3], uv[2], uv[3], color.r, color.g, color.b, color.a)
+	sgl.v2f_t2f_c4b(corners[0], corners[3], uv[0], uv[3], color.r, color.g, color.b, color.a)
 	sgl.end()
 }
 
 microui_draw_text :: proc(text: string, pos: mu.Vec2, color: mu.Color, scale: f32 = 1.0) {
+	pixel_scale := scale * ui_view.scale
+	font: ^Ui_Font
+	if abs(pixel_scale - 1) > 0.01 {
+		font = ui_font(UI_FONT_EM * pixel_scale)
+	}
+	if font != nil {
+		sgl.texture(font.view, mu_atlas_sampler)
+		defer sgl.texture(mu_atlas_view, mu_atlas_sampler)
+		microui_draw_font_text(font, text, pos, color, scale)
+		return
+	}
+
 	dst_pos := pos
 	for ch in text {
-		r := min(int(ch), 127)
-		src := mu.default_atlas[mu.DEFAULT_ATLAS_FONT + r]
+		src := microui_glyph(ch)
 		w := i32(f32(src.w) * scale)
 		h := i32(f32(src.h) * scale)
 		microui_draw_atlas_rect(mu.Rect{dst_pos.x, dst_pos.y, w, h}, src, color)
 		dst_pos.x += w
+	}
+}
+
+microui_draw_font_text :: proc(font: ^Ui_Font, text: string, pos: mu.Vec2, color: mu.Color, scale: f32) {
+	pixel := 1 / ui_view.scale
+	baseline := ui_snap(f32(pos.y) + UI_FONT_BASELINE * scale)
+	pen := pos.x
+	for ch in text {
+		cell := i32(f32(microui_glyph(ch).w) * scale)
+		char, ok := ui_font_char(font, ch)
+		if !ok {
+			char, _ = ui_font_char(font, '?')
+		}
+		x := ui_snap(f32(pen) + (f32(cell) - char.xadvance * pixel) / 2) + char.xoff * pixel
+		y := baseline + char.yoff * pixel
+		w := f32(char.x1 - char.x0)
+		h := f32(char.y1 - char.y0)
+		microui_draw_quad(
+			{x, y, x + w * pixel, y + h * pixel},
+			{
+				f32(char.x0) / font.atlas_size,
+				f32(char.y0) / font.atlas_size,
+				f32(char.x1) / font.atlas_size,
+				f32(char.y1) / font.atlas_size,
+			},
+			color,
+		)
+		pen += cell
 	}
 }
 
@@ -237,22 +329,22 @@ microui_draw_icon :: proc(id: mu.Icon, rect: mu.Rect, color: mu.Color) {
 }
 
 microui_handle_event :: proc(event: ^sapp.Event) {
-	scale := ui_dpi_scale()
+	x, y := window_to_game(event.mouse_x, event.mouse_y)
 
 	#partial switch event.type {
 	case .MOUSE_MOVE:
-		mu.input_mouse_move(&mu_ctx, i32(event.mouse_x / scale), i32(event.mouse_y / scale))
+		mu.input_mouse_move(&mu_ctx, i32(x), i32(y))
 
 	case .MOUSE_DOWN:
 		btn := microui_mouse_button(event.mouse_button)
 		if btn, ok := btn.?; ok {
-			mu.input_mouse_down(&mu_ctx, i32(event.mouse_x / scale), i32(event.mouse_y / scale), btn)
+			mu.input_mouse_down(&mu_ctx, i32(x), i32(y), btn)
 		}
 
 	case .MOUSE_UP:
 		btn := microui_mouse_button(event.mouse_button)
 		if btn, ok := btn.?; ok {
-			mu.input_mouse_up(&mu_ctx, i32(event.mouse_x / scale), i32(event.mouse_y / scale), btn)
+			mu.input_mouse_up(&mu_ctx, i32(x), i32(y), btn)
 		}
 
 	case .MOUSE_SCROLL:
@@ -311,7 +403,11 @@ microui_scale_from_font :: proc(font: mu.Font) -> f32 {
 
 microui_text_width :: proc(font: mu.Font, text: string) -> i32 {
 	scale := microui_scale_from_font(font)
-	return i32(f32(mu.default_atlas_text_width(font, text)) * scale)
+	width: i32
+	for ch in text {
+		width += i32(f32(microui_glyph(ch).w) * scale)
+	}
+	return width
 }
 
 microui_text_height :: proc(font: mu.Font) -> i32 {
@@ -421,9 +517,9 @@ microui_window_end :: proc() {
 MU_ROOT_ID :: "__sucata_ui_root__"
 
 microui_root_begin :: proc() -> bool {
-	scale := ui_dpi_scale()
-	width := sapp.widthf() / scale
-	height := sapp.heightf() / scale
+	view := get_ui_view()
+	width := view.logical_width
+	height := view.logical_height
 
 	open := mu.begin_window(
 		&mu_ctx,
@@ -497,7 +593,7 @@ microui_checkbox :: proc(id: string, label: string, style: Mu_Style = {}) -> (ch
 	ptr, ok := mu_bool_state[id]
 	if !ok {
 		ptr = new(bool)
-		mu_bool_state[id] = ptr
+		mu_bool_state[strings.clone(id)] = ptr
 	}
 
 	res := mu.checkbox(&mu_ctx, label, ptr)
@@ -524,7 +620,7 @@ microui_slider :: proc(
 	if !ok {
 		ptr = new(mu.Real)
 		ptr^ = initial
-		mu_real_state[id] = ptr
+		mu_real_state[strings.clone(id)] = ptr
 	}
 
 	res := mu.slider(&mu_ctx, ptr, low, high, step)
@@ -552,7 +648,7 @@ microui_textbox :: proc(
 	if !ok {
 		st = new(Mu_Textbox_State)
 		st.len = copy(st.buf[:], initial)
-		mu_text_state[id] = st
+		mu_text_state[strings.clone(id)] = st
 	}
 
 	res := mu.textbox(&mu_ctx, st.buf[:], &st.len)

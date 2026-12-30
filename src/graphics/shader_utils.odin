@@ -96,6 +96,11 @@ get_text_vertex_data :: proc(
 	line_height := props.size * props.scale[1]
 	current_y := props.position[1] + (font.ascent / 2) * glyph_scale[1]
 
+	origin_offset := [2]f32 {
+		props.origin[0] * widest_line(lines[:], font, glyph_scale),
+		props.origin[1] * f32(len(lines)) * line_height,
+	}
+
 	opacity := props.opacity.(f32) or_else props.color[3]
 	text_color := Vec4{props.color[0], props.color[1], props.color[2], opacity}
 
@@ -135,13 +140,12 @@ get_text_vertex_data :: proc(
 				cursor_pos[1] + f32(baked_char.yoff) * glyph_scale[1],
 			}
 
-			points := to_world_space_2d(
-				char_pos,
-				char_size,
-				glyph_scale,
-				props.origin,
-				props.rotation,
-			)
+			points := to_world_space_2d(char_pos - origin_offset, char_size, glyph_scale, {0, 0}, 0)
+			if props.rotation != 0 {
+				for &point in points {
+					point = rotate_around(point, props.position, props.rotation)
+				}
+			}
 
 			half_px_u := 0.5 / f32(font.bitmap_width)
 			half_px_v := 0.5 / f32(font.bitmap_height)

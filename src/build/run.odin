@@ -31,6 +31,9 @@ run :: proc(assets_hash: string) {
 
 	filesystem.init_build_paths(assets_path)
 	filesystem.load_assets(assets_path)
+	if filesystem.get_entry(common.ASSETS_HEADLESS_ENTRY) != nil {
+		core.is_headless = true
+	}
 	common.print_info("Running Sucata script: %s", filesystem.filesystem.file)
 
 	lua.init_lua(filesystem.filesystem.file)

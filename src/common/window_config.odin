@@ -5,6 +5,7 @@ WindowConfig :: struct {
 	height:          i32,
 	vsync:           i32,
 	max_fps:         i32,
+	background_fps:  i32,
 	title:           string,
 	fullscreen:      bool,
 	lock_mouse:      bool,

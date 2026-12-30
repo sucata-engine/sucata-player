@@ -5,11 +5,14 @@ import graphics "../graphics"
 import "core:strings"
 import sapp "shared:sokol/app"
 
+DEFAULT_BACKGROUND_FPS :: 15
+
 windowConfig := common.WindowConfig {
 	width           = 800,
 	height          = 600,
 	vsync           = 1,
 	max_fps         = 60,
+	background_fps  = DEFAULT_BACKGROUND_FPS,
 	fullscreen      = false,
 	title           = "Sucata",
 	lock_mouse      = false,

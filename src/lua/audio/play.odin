@@ -27,9 +27,15 @@ PLAY_FUNCTION :: lua_common.LuaFunction {
 			return 0
 		}
 
-		audio_id, ok := audio_engine.load_sound(audio_path, group)
 		defer delete(audio_path)
 		defer delete(group)
+
+		if core.is_headless {
+			lua.pushnumber(L, 0)
+			return 1
+		}
+
+		audio_id, ok := audio_engine.load_sound(audio_path, group)
 
 		if !ok {
 			lua.pushstring(

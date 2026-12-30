@@ -2,6 +2,7 @@ package common
 
 ASSETS_MAGIC :: "SCTA"
 ASSETS_VERSION :: 2
+ASSETS_HEADLESS_ENTRY :: ".sucata/headless"
 
 Asset_Entry :: struct {
 	path:       string,

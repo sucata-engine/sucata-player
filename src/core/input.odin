@@ -117,9 +117,10 @@ handle_input_event :: proc(event: ^sapp.Event) {
 
 
 mouse_position :: proc() -> (f32, f32) {
-	mx := input_state.mouse_pos[0]
-	my := input_state.mouse_pos[1]
+	return window_to_game(input_state.mouse_pos[0], input_state.mouse_pos[1])
+}
 
+window_to_game :: proc(mx, my: f32) -> (f32, f32) {
 	if windowConfig.keep_aspect > 0 {
 		screen_width := sapp.width()
 		screen_height := sapp.height()

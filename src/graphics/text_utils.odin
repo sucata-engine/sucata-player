@@ -29,6 +29,17 @@ calculate_text_width :: proc(text: string, font: ^Font, scale: [2]f32) -> f32 {
 	return width
 }
 
+widest_line :: proc(lines: []string, font: ^Font, scale: [2]f32) -> f32 {
+	widest: f32 = 0
+	for line in lines {
+		width := calculate_text_width(line, font, scale)
+		if abs(width) > abs(widest) {
+			widest = width
+		}
+	}
+	return widest
+}
+
 calculate_alignment_offset :: proc(
 	line_width: f32,
 	max_width: f32,

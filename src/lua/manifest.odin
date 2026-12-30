@@ -89,6 +89,7 @@ apply_manifest :: proc(L: ^lua.State) {
 	if max_fps, ok := manifest_number(L, window, "max_fps"); ok {
 		core.set_window_max_fps(i32(max_fps))
 	}
+	read_background_fps(L, window)
 	if keep_aspect, ok := manifest_flag(L, window, "keep_aspect"); ok {
 		core.windowConfig.keep_aspect = keep_aspect
 	}
@@ -106,6 +107,26 @@ apply_manifest :: proc(L: ^lua.State) {
 	}
 	if _, ok := manifest_flag(L, window, "show_debug_info"); ok {
 		common.print_warning("manifest.lua: window.show_debug_info was removed, press F1 in sucata run to open the DevTools")
+	}
+}
+
+@(private = "file")
+read_background_fps :: proc(L: ^lua.State, window: c.int) {
+	lua.getfield(L, window, "background_fps")
+	defer lua.pop(L, 1)
+	#partial switch lua.type(L, -1) {
+	case .NIL:
+	case .BOOLEAN:
+		core.windowConfig.background_fps = lua.toboolean(L, -1) ? core.DEFAULT_BACKGROUND_FPS : 0
+	case .NUMBER:
+		value := lua.tonumber(L, -1)
+		if value >= 0 {
+			core.windowConfig.background_fps = i32(value)
+		} else {
+			common.print_warning("manifest.lua: window.background_fps must be 0 or more")
+		}
+	case:
+		common.print_warning("manifest.lua: window.background_fps must be a number or a boolean")
 	}
 }
 
@@ -203,6 +224,8 @@ when ODIN_OS == .Windows {
 	NATIVE_TARGET :: "windows"
 } else when ODIN_OS == .Darwin {
 	NATIVE_TARGET :: "macos"
+} else when ODIN_ARCH == .arm64 {
+	NATIVE_TARGET :: "linux_arm64"
 } else {
 	NATIVE_TARGET :: "linux"
 }

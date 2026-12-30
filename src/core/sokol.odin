@@ -15,7 +15,6 @@ import shelpers "shared:sokol/helpers"
 import st "shared:sokol/time"
 import lua "../luajit"
 
-BACKGROUND_FPS :: 15
 MINIMIZED_FPS :: 5
 MAX_FRAME_DEBT_SECONDS :: 0.002
 
@@ -155,13 +154,15 @@ cleanup_callback :: proc "c" () {
 }
 
 get_target_fps :: proc() -> i32 {
+	max_fps := windowConfig.max_fps
+	background_fps := windowConfig.background_fps
+	if background_fps <= 0 || (is_window_focused && !is_window_minimized) {
+		return max_fps
+	}
 	if is_window_minimized {
-		return MINIMIZED_FPS
+		background_fps = min(background_fps, MINIMIZED_FPS)
 	}
-	if !is_window_focused {
-		return BACKGROUND_FPS
-	}
-	return windowConfig.max_fps
+	return max_fps > 0 ? min(background_fps, max_fps) : background_fps
 }
 
 frame_deadline: f64

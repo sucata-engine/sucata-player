@@ -48,6 +48,13 @@ to_world_space_2d :: proc(
 	return transformed_vertices
 }
 
+rotate_around :: proc(point, center: [2]f32, rotation: f32) -> [2]f32 {
+	cos_r := math.cos(rotation)
+	sin_r := math.sin(rotation)
+	offset := point - center
+	return center + {offset[0] * cos_r - offset[1] * sin_r, offset[0] * sin_r + offset[1] * cos_r}
+}
+
 sg_range :: proc(s: []$T) -> sg.Range {
 	return sg.Range{ptr = raw_data(s), size = len(s) * size_of(s[0])}
 }
