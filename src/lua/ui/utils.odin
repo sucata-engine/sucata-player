@@ -3,6 +3,7 @@ package ui
 import core "../../core"
 import lua_common "../lua_common"
 import "core:c"
+import "core:strings"
 import lua "../../luajit"
 import mu "vendor:microui"
 
@@ -60,6 +61,11 @@ get_style_from_table :: proc(L: ^lua.State, table_index: c.int) -> core.Mu_Style
 	style.width = lua_common.get_table_number_nil(L, table_index, "width")
 	style.height = lua_common.get_table_number_nil(L, table_index, "height")
 	style.text_size = lua_common.get_table_number_nil(L, table_index, "text_size")
+	lua.getfield(L, table_index, "font")
+	if lua.type(L, -1) == lua.Type.STRING {
+		style.font = strings.clone_from_cstring(lua.tostring(L, -1), context.temp_allocator)
+	}
+	lua.pop(L, 1)
 	style.color = get_table_color(L, table_index, "color")
 	style.background_color = get_table_color(L, table_index, "background_color")
 	style.border_color = get_table_color(L, table_index, "border_color")

@@ -9,6 +9,7 @@ import sg "shared:sokol/gfx"
 import sgl "shared:sokol/gl"
 import shelpers "shared:sokol/helpers"
 import mu "vendor:microui"
+import stbt "vendor:stb/truetype"
 
 mu_ctx: mu.Context
 
@@ -119,6 +120,7 @@ shutdown_microui :: proc() {
 	delete(mu_text_state)
 
 	unload_ui_fonts()
+	unload_ui_faces()
 
 	sgl.destroy_pipeline(mu_pipeline)
 
@@ -219,7 +221,7 @@ microui_render :: proc() {
 			microui_draw_atlas_rect(v.rect, mu.default_atlas[mu.DEFAULT_ATLAS_WHITE], v.color)
 
 		case ^mu.Command_Text:
-			microui_draw_text(v.str, v.pos, v.color, microui_scale_from_font(v.font))
+			microui_draw_text(v.str, v.pos, v.color, v.font)
 
 		case ^mu.Command_Icon:
 			microui_draw_icon(v.id, v.rect, v.color)
@@ -270,11 +272,18 @@ microui_draw_quad :: proc(corners: [4]f32, uv: [4]f32, color: mu.Color) {
 	sgl.end()
 }
 
-microui_draw_text :: proc(text: string, pos: mu.Vec2, color: mu.Color, scale: f32 = 1.0) {
+microui_draw_text :: proc(text: string, pos: mu.Vec2, color: mu.Color, mu_font: mu.Font) {
+	scale := microui_scale_from_font(mu_font)
+	face_id := microui_face_from_font(mu_font)
+	if ui_face(face_id) != nil {
+		microui_draw_face_text(face_id, text, pos, color, scale * MU_DEFAULT_TEXT_HEIGHT)
+		return
+	}
+
 	pixel_scale := scale * ui_view.scale
 	font: ^Ui_Font
 	if abs(pixel_scale - 1) > 0.01 {
-		font = ui_font(UI_FONT_EM * pixel_scale)
+		font = ui_font(0, UI_FONT_EM * pixel_scale)
 	}
 	if font != nil {
 		sgl.texture(font.view, mu_atlas_sampler)
@@ -293,6 +302,42 @@ microui_draw_text :: proc(text: string, pos: mu.Vec2, color: mu.Color, scale: f3
 	}
 }
 
+microui_draw_face_text :: proc(face_id: int, text: string, pos: mu.Vec2, color: mu.Color, size: f32) {
+	face := ui_face(face_id)
+	font := ui_font(face_id, size * ui_view.scale)
+	if font == nil {
+		return
+	}
+	sgl.texture(font.view, mu_atlas_sampler)
+	defer sgl.texture(mu_atlas_view, mu_atlas_sampler)
+
+	pixel := 1 / ui_view.scale
+	baseline := ui_snap(f32(pos.y) + face.ascent / face.height * size)
+	pen := f32(pos.x)
+	for ch in text {
+		char, ok := ui_font_char(font, ch)
+		if !ok {
+			char, _ = ui_font_char(font, '?')
+		}
+		microui_draw_baked_char(font, char, ui_snap(pen) + char.xoff * pixel, baseline + char.yoff * pixel, color)
+		pen += ui_face_advance(face, ch) * size
+	}
+}
+
+microui_draw_baked_char :: proc(font: ^Ui_Font, char: stbt.bakedchar, x, y: f32, color: mu.Color) {
+	pixel := 1 / ui_view.scale
+	microui_draw_quad(
+		{x, y, x + f32(char.x1 - char.x0) * pixel, y + f32(char.y1 - char.y0) * pixel},
+		{
+			f32(char.x0) / font.atlas_size,
+			f32(char.y0) / font.atlas_size,
+			f32(char.x1) / font.atlas_size,
+			f32(char.y1) / font.atlas_size,
+		},
+		color,
+	)
+}
+
 microui_draw_font_text :: proc(font: ^Ui_Font, text: string, pos: mu.Vec2, color: mu.Color, scale: f32) {
 	pixel := 1 / ui_view.scale
 	baseline := ui_snap(f32(pos.y) + UI_FONT_BASELINE * scale)
@@ -304,19 +349,7 @@ microui_draw_font_text :: proc(font: ^Ui_Font, text: string, pos: mu.Vec2, color
 			char, _ = ui_font_char(font, '?')
 		}
 		x := ui_snap(f32(pen) + (f32(cell) - char.xadvance * pixel) / 2) + char.xoff * pixel
-		y := baseline + char.yoff * pixel
-		w := f32(char.x1 - char.x0)
-		h := f32(char.y1 - char.y0)
-		microui_draw_quad(
-			{x, y, x + w * pixel, y + h * pixel},
-			{
-				f32(char.x0) / font.atlas_size,
-				f32(char.y0) / font.atlas_size,
-				f32(char.x1) / font.atlas_size,
-				f32(char.y1) / font.atlas_size,
-			},
-			color,
-		)
+		microui_draw_baked_char(font, char, x, baseline + char.yoff * pixel, color)
 		pen += cell
 	}
 }
@@ -382,27 +415,43 @@ microui_mouse_button :: proc(btn: sapp.Mousebutton) -> Maybe(mu.Mouse) {
 
 MU_DEFAULT_TEXT_HEIGHT :: 18 
 MU_FONT_SCALE_FIXED_POINT :: 1000
+MU_FONT_FACE_SHIFT :: 24
 
 Mu_Style :: struct {
 	x, y, width, height: Maybe(f32),
 	text_size:           Maybe(f32),
+	font:                Maybe(string),
 	color:               Maybe(mu.Color),
 	background_color:    Maybe(mu.Color),
 	border_color:        Maybe(mu.Color),
 }
 
-microui_font_for_scale :: proc(scale: f32) -> mu.Font {
-	return mu.Font(uintptr(max(1, i32(scale * MU_FONT_SCALE_FIXED_POINT))))
+microui_font_for_scale :: proc(scale: f32, face: int = -1) -> mu.Font {
+	face_bits := uintptr(face + 1) << MU_FONT_FACE_SHIFT
+	scale_limit := i32(1) << MU_FONT_FACE_SHIFT - 1
+	return mu.Font(face_bits | uintptr(clamp(i32(scale * MU_FONT_SCALE_FIXED_POINT), 1, scale_limit)))
+}
+
+microui_face_from_font :: proc(font: mu.Font) -> int {
+	face := int(uintptr(font) >> MU_FONT_FACE_SHIFT) - 1
+	return face >= 0 ? face : ui_default_face
 }
 
 microui_scale_from_font :: proc(font: mu.Font) -> f32 {
-	v := uintptr(font)
+	v := uintptr(font) & (1 << MU_FONT_FACE_SHIFT - 1)
 	if v == 0 do return 1.0
 	return f32(v) / MU_FONT_SCALE_FIXED_POINT
 }
 
 microui_text_width :: proc(font: mu.Font, text: string) -> i32 {
 	scale := microui_scale_from_font(font)
+	if face := ui_face(microui_face_from_font(font)); face != nil {
+		total: f32
+		for ch in text {
+			total += ui_face_advance(face, ch)
+		}
+		return i32(math.ceil(total * scale * MU_DEFAULT_TEXT_HEIGHT))
+	}
 	width: i32
 	for ch in text {
 		width += i32(f32(microui_glyph(ch).w) * scale)
@@ -435,8 +484,11 @@ microui_apply_style :: proc(style: Mu_Style) -> mu.Style {
 		mu.layout_set_next(&mu_ctx, mu.Rect{i32(x), i32(y), i32(w), i32(h)}, false)
 	}
 
-	if ts, ok := style.text_size.?; ok {
-		mu_ctx.style.font = microui_font_for_scale(ts / MU_DEFAULT_TEXT_HEIGHT)
+	text_size, has_size := style.text_size.?
+	path, has_font := style.font.?
+	if has_size || has_font {
+		size := has_size ? text_size : MU_DEFAULT_TEXT_HEIGHT
+		mu_ctx.style.font = microui_font_for_scale(size / MU_DEFAULT_TEXT_HEIGHT, has_font ? load_ui_face(path) : -1)
 	}
 
 	if c, ok := style.color.?; ok {

@@ -1,7 +1,9 @@
 package core
 
 import "../common"
+import "../filesystem"
 import "core:math"
+import "core:strings"
 import sg "shared:sokol/gfx"
 import stbt "vendor:stb/truetype"
 
@@ -22,33 +24,100 @@ Ui_Font :: struct {
 	chars:      [UI_FONT_CHAR_COUNT]stbt.bakedchar,
 }
 
-ui_fonts: map[i32]^Ui_Font
+Ui_Face :: struct {
+	data:   []byte,
+	info:   stbt.fontinfo,
+	ascent: f32,
+	height: f32,
+}
 
-ui_font :: proc(em_pixels: f32) -> ^Ui_Font {
-	key := i32(math.round(em_pixels * 4))
+Ui_Font_Key :: struct {
+	face: int,
+	size: i32,
+}
+
+ui_faces: [dynamic]Ui_Face
+ui_face_ids: map[string]int
+ui_default_face: int
+ui_fonts: map[Ui_Font_Key]^Ui_Font
+
+ui_face :: proc(id: int) -> ^Ui_Face {
+	return id > 0 && id <= len(ui_faces) ? &ui_faces[id - 1] : nil
+}
+
+load_ui_face :: proc(path: string) -> int {
+	if path == "" {
+		return 0
+	}
+	if id, ok := ui_face_ids[path]; ok {
+		return id
+	}
+
+	face: Ui_Face
+	id := 0
+	if asset, ok := filesystem.get_asset(path); !ok || len(asset) == 0 {
+		common.print_error("sucata.ui: font '%s' not found", path)
+	} else {
+		face.data = make([]byte, len(asset))
+		copy(face.data, asset)
+		if stbt.InitFont(&face.info, raw_data(face.data), 0) {
+			ascent, descent, line_gap: i32
+			stbt.GetFontVMetrics(&face.info, &ascent, &descent, &line_gap)
+			face.ascent = f32(ascent)
+			face.height = f32(ascent - descent)
+			append(&ui_faces, face)
+			id = len(ui_faces)
+		} else {
+			delete(face.data)
+			common.print_error("sucata.ui: could not read the font '%s'", path)
+		}
+	}
+	ui_face_ids[strings.clone(path)] = id
+	return id
+}
+
+set_ui_font :: proc(path: string) {
+	ui_default_face = load_ui_face(path)
+}
+
+ui_face_advance :: proc(face: ^Ui_Face, ch: rune) -> f32 {
+	index := ui_char_index(ch) or_else int('?') - UI_FONT_FIRST_CHAR
+	advance, bearing: i32
+	stbt.GetCodepointHMetrics(&face.info, rune(index + UI_FONT_FIRST_CHAR), &advance, &bearing)
+	return f32(advance) / face.height
+}
+
+ui_font :: proc(face: int, size: f32) -> ^Ui_Font {
+	key := Ui_Font_Key{face, i32(math.round(size * 4))}
 	if font, ok := ui_fonts[key]; ok {
 		return font
 	}
-	font := bake_ui_font(f32(key) / 4)
+	font := bake_ui_font(face, f32(key.size) / 4)
 	ui_fonts[key] = font
 	return font
 }
 
 @(private = "file")
-bake_ui_font :: proc(em_pixels: f32) -> ^Ui_Font {
-	info: stbt.fontinfo
-	if !stbt.InitFont(&info, raw_data(ui_font_data), 0) {
-		common.print_error("sucata.ui: could not read the built-in font")
-		return nil
+bake_ui_font :: proc(face_id: int, size: f32) -> ^Ui_Font {
+	data := ui_font_data
+	pixel_height := size
+	if face := ui_face(face_id); face != nil {
+		data = face.data
+	} else {
+		info: stbt.fontinfo
+		if !stbt.InitFont(&info, raw_data(ui_font_data), 0) {
+			common.print_error("sucata.ui: could not read the built-in font")
+			return nil
+		}
+		pixel_height = stbt.ScaleForMappingEmToPixels(&info, size) / stbt.ScaleForPixelHeight(&info, 1)
 	}
-	pixel_height := stbt.ScaleForMappingEmToPixels(&info, em_pixels) / stbt.ScaleForPixelHeight(&info, 1)
 
 	font := new(Ui_Font)
 	for size in UI_FONT_ATLAS_SIZES {
 		alpha := make([]u8, size * size)
 		defer delete(alpha)
 		result := stbt.BakeFontBitmap(
-			raw_data(ui_font_data),
+			raw_data(data),
 			0,
 			pixel_height,
 			raw_data(alpha),
@@ -105,10 +174,26 @@ unload_ui_fonts :: proc() {
 	ui_fonts = nil
 }
 
-ui_font_char :: proc(font: ^Ui_Font, ch: rune) -> (stbt.bakedchar, bool) {
-	index := int(ch) - UI_FONT_FIRST_CHAR
-	if index < 0 || index >= UI_FONT_CHAR_COUNT || (ch >= 127 && ch < LATIN1_FIRST) {
-		return {}, false
+unload_ui_faces :: proc() {
+	for face in ui_faces {
+		delete(face.data)
 	}
-	return font.chars[index], true
+	delete(ui_faces)
+	ui_faces = nil
+	for path in ui_face_ids {
+		delete(path)
+	}
+	delete(ui_face_ids)
+	ui_face_ids = nil
+	ui_default_face = 0
+}
+
+ui_char_index :: proc(ch: rune) -> (int, bool) {
+	index := int(ch) - UI_FONT_FIRST_CHAR
+	return index, index >= 0 && index < UI_FONT_CHAR_COUNT && (ch < 127 || ch >= LATIN1_FIRST)
+}
+
+ui_font_char :: proc(font: ^Ui_Font, ch: rune) -> (stbt.bakedchar, bool) {
+	index, ok := ui_char_index(ch)
+	return ok ? font.chars[index] : {}, ok
 }
