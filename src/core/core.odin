@@ -81,7 +81,7 @@ cleanup_group_quads_pool :: proc() {
 	group_args_pool = {}
 }
 
-VERSION :: "2.2.1"
+VERSION :: "2.2.2"
 
 init_callback_ref: i32 = 0
 

@@ -221,7 +221,6 @@ poll_http :: proc() {
 			complete_request(request, result)
 			destroy_request(request)
 		} else if conn, found := connections[owner]; found {
-			curl.multi_remove_handle(curl_multi, easy)
 			wss_connected(conn, result)
 		}
 	}
