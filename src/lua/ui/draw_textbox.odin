@@ -21,7 +21,12 @@ DRAW_TEXTBOX_FUNCTION :: lua_common.LuaFunction {
 
 		style := get_style_from_table(L, 1)
 
-		changed, submitted, new_text := core.microui_textbox(id, initial, style)
+		focused: Maybe(bool)
+		lua.getfield(L, 1, "focused")
+		if lua.type(L, -1) == lua.Type.BOOLEAN do focused = bool(lua.toboolean(L, -1))
+		lua.pop(L, 1)
+
+		changed, submitted, new_text, is_focused := core.microui_textbox(id, initial, style, focused)
 
 		new_text_cstr := strings.clone_to_cstring(new_text)
 		defer delete_cstring(new_text_cstr)
@@ -29,6 +34,7 @@ DRAW_TEXTBOX_FUNCTION :: lua_common.LuaFunction {
 		lua.pushboolean(L, b32(changed))
 		lua.pushboolean(L, b32(submitted))
 		lua.pushstring(L, new_text_cstr)
-		return 3
+		lua.pushboolean(L, b32(is_focused))
+		return 4
 	},
 }

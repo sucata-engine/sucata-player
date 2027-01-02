@@ -685,10 +685,12 @@ microui_textbox :: proc(
 	id: string,
 	initial: string,
 	style: Mu_Style = {},
+	focused: Maybe(bool) = nil,
 ) -> (
 	changed: bool,
 	submitted: bool,
 	text: string,
+	is_focused: bool,
 ) {
 	if !microui_guard_draw_step() do return
 	microui_ensure_root()
@@ -703,11 +705,28 @@ microui_textbox :: proc(
 		mu_text_state[strings.clone(id)] = st
 	}
 
+	control := mu.get_id(&mu_ctx, uintptr(&st.buf[0]))
+	if wants_focus, ok := focused.?; ok do microui_set_textbox_focus(control, st.len, wants_focus)
+
 	res := mu.textbox(&mu_ctx, st.buf[:], &st.len)
+	is_focused = mu_ctx.focus_id == control
 	changed = .CHANGE in res
 	submitted = .SUBMIT in res
 	text = string(st.buf[:st.len])
 	return
+}
+
+@(private = "file")
+microui_set_textbox_focus :: proc(control: mu.Id, length: int, wants_focus: bool) {
+	has_focus := mu_ctx.focus_id == control
+	if has_focus == wants_focus do return
+	if !wants_focus {
+		mu.set_focus(&mu_ctx, 0)
+		return
+	}
+	mu.set_focus(&mu_ctx, control)
+	mu_ctx.textbox_state.id = u64(control)
+	mu_ctx.textbox_state.selection = {length, length}
 }
 
 microui_header :: proc(text: string, expanded: bool = false, style: Mu_Style = {}) -> bool {
